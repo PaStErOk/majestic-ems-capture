@@ -3,7 +3,6 @@ __pycache__/
 *.pyc
 *.part
 *.log
-_tmp_launch.bat
 sorting_log.txt
 _backup_*/
 Logs/

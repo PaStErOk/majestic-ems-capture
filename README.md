@@ -17,5 +17,10 @@ Num 2 — планшет, Num 3 — режим, Num 9 — оверлей.
 - `Scripts/Sorting*/mapping.csv` — категории; `config.json` рядом, ключ `extra_folders` —
   папки без баллов, которые тоже нужно копировать.
 
-## Правила дежурств
-Недельный и ранговый отчёты: `Scripts/Reporter/duty_rules.py`. GOV: `gov_report.py`.
+## Отчёты
+- `report_data.py` — общее: логи, скрины, баллы.
+- `report_week.py`, `report_rank.py`, `gov_report.py` — сами отчёты; `reports.py` — шапка и сохранение.
+- Правила дежурств: `duty_rules.py` (неделя и ранг), `gov_report.py` (GOV).
+
+## Git
+В репозитории только код и настройки; скрины, логи и отчёты перечислены в `.gitignore`.

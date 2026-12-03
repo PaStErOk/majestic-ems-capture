@@ -1,14 +1,12 @@
-"""Запускает существующие Week_Report.py/Rank_Report.py/gov_week_report.py как процесс
-(без видимого окна консоли) вместо переписывания их логики расчёта баллов заново —
-риск тихой ошибки в расчётах слишком высок, чтобы транскрибировать вручную.
-Автоматически отвечает на финальный вопрос "сохранить?" и читает сохранённый файл,
-чтобы показать полный текст отчёта в GUI."""
-import os
+"""Формирование отчётов: расчёт (report_week / report_rank / gov_report), шапка и сохранение
+в reports/. Каждая run_* возвращает (текст, путь к файлу, предупреждения)."""
 import re
-import subprocess
-import sys
 from datetime import datetime
 from pathlib import Path
+
+import gov_report
+import report_rank
+import report_week
 
 
 def _wrap_report(body: str, profile, identity: str) -> str:
@@ -38,62 +36,27 @@ def _wrap_report(body: str, profile, identity: str) -> str:
     return out + "\n"
 
 
-def _run(script_name: str, reporter_dir: Path, reports_dir: Path, filename_prefix: str, confirm_input: str,
-         extra_env=None, profile=None, identity=""):
-    env = os.environ.copy()
-    env["PYTHONIOENCODING"] = "utf-8"
-    env.pop("REPORT_DEPARTMENTS", None)
-    if extra_env:
-        env.update(extra_env)
-
-    proc = subprocess.run(
-        [sys.executable, script_name],
-        cwd=str(reporter_dir),
-        input=confirm_input,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        env=env,
-        timeout=120,
-    )
-
-    if proc.returncode != 0:
-        raise RuntimeError(f"{script_name} завершился с ошибкой (код {proc.returncode}):\n{proc.stderr or proc.stdout}")
-
-    filename = f"{filename_prefix}_{datetime.now().strftime('%Y-%m-%d')}.txt"
-    filepath = reports_dir / filename
-    if filepath.exists():
-        text = _wrap_report(filepath.read_text(encoding="utf-8"), profile, identity)
-        if profile:
-            filepath.write_text(text, encoding="utf-8")
-    else:
-        text = _wrap_report(proc.stdout, profile, identity)  # запасной вариант — хотя бы консольный вывод
-
-    return text, filepath if filepath.exists() else None, proc.stdout
-
-
-def run_week_report(reporter_dir: Path, reports_dir: Path, departments=None, profile=None, identity=""):
-    """departments — список из pm/di/vvk/mem; None = все (как раньше). Пустой список —
-    только «Прочее» (передаём 'none', т.к. пустая строка скрипту означала бы «все»)."""
-    extra_env = None
-    if departments is not None:
-        extra_env = {"REPORT_DEPARTMENTS": ",".join(departments) or "none"}
-    return _run("Week_Report.py", reporter_dir, reports_dir, "Week_Report", "y\n", extra_env, profile, identity)
-
-
-def run_rank_report(reporter_dir: Path, reports_dir: Path, profile=None, identity=""):
-    return _run("Rank_Report.py", reporter_dir, reports_dir, "Rank_Report", "y\n", profile=profile, identity=identity)
-
-
-def run_gov_report(reporter_dir: Path, reports_dir: Path, logs_dir: Path, prices_path: Path, number: str,
-                   department: str, work_link: str, person: str, pings: str):
-    """GOV-отчёт в новом формате (нативно, см. gov_report.py). Старый скрипт
-    Scripts/Reporter/gov_week_report.py остаётся на диске, но не используется."""
-    import gov_report
-
-    text = gov_report.build(logs_dir, prices_path, number, department, work_link, person, pings)
+def _save(text: str, reports_dir: Path, prefix: str) -> Path:
     reports_dir.mkdir(parents=True, exist_ok=True)
-    filepath = reports_dir / f"Gov_Week_Report_{datetime.now().strftime('%Y-%m-%d')}.txt"
-    filepath.write_text(text, encoding="utf-8")
-    return text, filepath, text
+    path = reports_dir / f"{prefix}_{datetime.now():%Y-%m-%d}.txt"
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def run_week_report(root: Path, reports_dir: Path, departments=None, profile=None, identity=""):
+    """departments — список из pm/di/vvk/mem; None = все. Пустой список — только «Прочее»."""
+    body, warnings = report_week.build(root, departments)
+    text = _wrap_report(body, profile, identity)
+    return text, _save(text, reports_dir, "Week_Report"), warnings
+
+
+def run_rank_report(root: Path, reports_dir: Path, profile=None, identity=""):
+    body, warnings = report_rank.build(root)
+    text = _wrap_report(body, profile, identity)
+    return text, _save(text, reports_dir, "Rank_Report"), warnings
+
+
+def run_gov_report(root: Path, reports_dir: Path, logs_dir: Path, prices_path: Path, number: str,
+                   department: str, work_link: str, person: str, pings: str):
+    text = gov_report.build(logs_dir, prices_path, number, department, work_link, person, pings)
+    return text, _save(text, reports_dir, "Gov_Week_Report"), []

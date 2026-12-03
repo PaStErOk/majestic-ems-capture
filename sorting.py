@@ -1,6 +1,5 @@
-"""Портировано из Scripts/Sorting/sorter.py и Scripts/Sorting_Rank/sorter.py — та же логика,
-только пути делаются явно от config_dir вместо CWD (тот же результат, но без риска
-неправильной рабочей директории), и лог отдаётся вызывающему коду вместо print/logging.
+"""Сортировка скринов по категориям и сменам (день/ночь). Настройки — config.json и
+mapping.csv в папке Scripts/Sorting или Scripts/Sorting_Rank.
 """
 import csv
 import json
@@ -175,7 +174,7 @@ def run_sort(config_dir: Path, window=None):
     window — (начало, конец) по МСК: скрины вне окна пропускаются (для недельника).
     Возвращает (count, lines, skipped): сколько файлов обработано, текстовый лог по шагам и
     сколько скринов пропущено как «не из этой недели».
-    Также дописывает config_dir/sorting_log.txt, как раньше делал sorter.py."""
+    Также дописывает config_dir/sorting_log.txt."""
     config = load_config(config_dir / "config.json")
     mapping = load_mapping(config_dir / "mapping.csv")
 

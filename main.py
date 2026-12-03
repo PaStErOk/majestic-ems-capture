@@ -27,7 +27,6 @@ import detect
 import duty
 import duty_options
 import gov_report
-import launcher
 import prices_editor
 import reports
 import review
@@ -228,12 +227,14 @@ def do_delete(cfg, paths, panel, delete_func, label):
 
 def do_report(cfg, paths, panel, report_func, label, **report_kwargs):
     try:
-        reporter_dir = paths["root"] / "Scripts" / "Reporter"
         reports_dir = paths["root"] / "reports"
-        text, filepath, console = report_func(reporter_dir, reports_dir, **report_kwargs)
-        panel.set_status(f"✅ Отчёт «{label}» готов" + (f"\n{filepath.name}" if filepath else ""))
+        text, filepath, warnings = report_func(paths["root"], reports_dir, **report_kwargs)
+        note = f"\n⚠️ пропущено строк в логах: {len(warnings)} (см. журнал действий)" if warnings else ""
+        panel.set_status(f"✅ Отчёт «{label}» готов\n{filepath.name}{note}")
         sound.play("log_ok", cfg["sounds"])
-        details = filepath.name if filepath else "файл не создан"
+        for warning in warnings:
+            actionlog.log_action(paths["logs_dir"], f"Отчёт: {label}", "warn", warning)
+        details = filepath.name
         if report_kwargs.get("departments") is not None:
             details += f" | отделы: {','.join(report_kwargs['departments']) or 'только Прочее'}"
         actionlog.log_action(paths["logs_dir"], f"Отчёт: {label}", "ok", details)
@@ -538,8 +539,6 @@ def main():
                 panel.root, paths["unsorted_dir"], cfg["review_folder"],
                 on_action=lambda act, details: actionlog.log_action(paths["logs_dir"], act, "ok", details),
             )
-        else:
-            launcher.launch(item, paths["root"])
 
     def key_label(key):
         return "Num " + key[4:] if key.startswith("num ") else key.upper()

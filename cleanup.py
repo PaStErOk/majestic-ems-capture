@@ -1,4 +1,4 @@
-"""Портировано из Scripts/delete_week.bat, delete_rank.bat, delete_unsorting.bat — та же логика."""
+"""Очистка данных: неделя, ранг, несортированные скрины. Удаление безвозвратное."""
 import shutil
 from pathlib import Path
 
