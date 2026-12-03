@@ -190,5 +190,7 @@ def handle_stage(location_code: str, stage: str, logs_dir: Path, also_rank: bool
                 _append_duty_row(logs_dir / "duty_log.csv", row)
             _clear_state(logs_dir)
             note = f"✅ дежурство: {duration_str} ({loc['duty']} {loc['type']})".strip()
+            if elapsed < 30 * 60:
+                note += " ⚠️ меньше 30 мин — в баллы не пойдёт"
 
     return text, note

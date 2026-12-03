@@ -22,8 +22,10 @@ import reprimand
 import capture
 import classify
 import cleanup
+import dedupe
 import detect
 import duty
+import duty_options
 import gov_report
 import launcher
 import prices_editor
@@ -35,6 +37,8 @@ import storage
 from panel import Panel
 
 SCRIPT_DIR = Path(__file__).resolve().parent
+
+duplicate_guard = dedupe.DuplicateGuard()  # окна переопределяются из config.json в main()
 
 
 def load_config():
@@ -151,6 +155,10 @@ def do_capture(cfg, paths, panel):
             final_category = cfg["review_folder"]
             status = "unrecognized"
 
+        if status == "ok" and duplicate_guard.is_duplicate(action, text):
+            final_category = cfg["review_folder"]
+            status = "duplicate"
+
         path = storage.save_screenshot(img, final_category, paths["unsorted_dir"])
         storage.append_screenshot_log(paths["logs_dir"], {
             "category": category or "", "mode": panel.current_mode, "action": action or "",
@@ -162,6 +170,9 @@ def do_capture(cfg, paths, panel):
         if status == "ok":
             panel.set_status(f"✅ {category} [{panel.current_mode}]\n{path.name}{shift_note}")
             sound.play("capture_ok", cfg["sounds"])
+        elif status == "duplicate":
+            panel.set_status(f"♻️ Повтор: {category} уже засчитан\nСкрин в '{cfg['review_folder']}'.\n{path.name}{shift_note}")
+            sound.play("capture_warn", cfg["sounds"])
         elif status == "no_bodycam":
             panel.set_status(f"⚠️ {category}, но НЕТ bodycam!\nСкрин ушёл в '{cfg['review_folder']}'.\n{path.name}{shift_note}")
             sound.play("capture_warn", cfg["sounds"])
@@ -260,10 +271,14 @@ def do_duty_stage(cfg, paths, panel, location_code, stage, also_rank):
 
         process_name = cfg.get("overlay", {}).get("attach_to_process", "GTA5.exe")
         duty.focus_game(process_name)
-        send_chat = cfg.get("duty_send_chat_message", False)
+        options = duty_options.load(paths["logs_dir"], cfg)
+        send_chat = options["send_chat"]
         if send_chat:
             duty.send_faction_message(text)
-        duty.open_phone()
+        if options["open_phone"]:
+            duty.open_phone()
+        else:
+            time.sleep(0.4)  # дать окну «Дежурство» закрыться до снимка
 
         img = grab_game_frame(cfg, panel)
         bodycam_ok = check_bodycam(cfg, img)
@@ -346,6 +361,7 @@ def main():
     cfg = load_config()
     paths = resolve_paths(cfg)
     sound.configure(cfg.get("sounds", {}).get("enabled", True))
+    duplicate_guard.windows.update(cfg.get("duplicate_window_sec", {}))
     actionlog.log_action(paths["logs_dir"], "Запуск программы")
 
     # Один постоянный рабочий поток на все "тяжёлые" действия (захват/OCR/дежурство),
@@ -378,7 +394,33 @@ def main():
 
     threading.Thread(target=worker_loop, daemon=True).start()
 
+    # Долгие действия (сортировка, отчёты, выговор, очистка) — в своей очереди без лимита по
+    # времени: они не мешают скринам и при этом не выполняются одновременно друг с другом.
+    long_queue = queue.Queue()
+    long_busy = threading.Event()
+
+    def long_worker_loop():
+        while True:
+            label, job = long_queue.get()
+            long_busy.set()
+            try:
+                job()
+            except Exception as e:
+                panel.set_status(f"❌ Ошибка: {label}: {e}")
+                actionlog.log_action(paths["logs_dir"], label, "error", repr(e))
+            finally:
+                long_busy.clear()
+
+    threading.Thread(target=long_worker_loop, daemon=True, name="long-worker").start()
+
     panel = None  # заполним после создания, нужен для колбэков
+
+    def enqueue_long(label, job):
+        if long_busy.is_set() or not long_queue.empty():
+            panel.set_status(f"⏳ {label}: в очереди после текущего долгого действия")
+        else:
+            panel.set_status(f"⏳ {label}...")
+        long_queue.put((label, job))
 
     def enqueue(label, job):
         if busy.is_set() or not job_queue.empty():
@@ -420,22 +462,22 @@ def main():
             if action == "sort_week":
                 # недельник берёт только скрины своей недели (МСК, сб 20:00 — сб 19:59)
                 panel.ask_week_close(
-                    lambda window: enqueue(f"сортировка ({label})", lambda: do_sort(
+                    lambda window: enqueue_long(f"сортировка ({label})", lambda: do_sort(
                         cfg, paths, panel, config_dir_rel, label, window)),
                     sorting.week_window, sorting.window_for_close)
             else:
-                enqueue(f"сортировка ({label})", lambda: do_sort(cfg, paths, panel, config_dir_rel, label))
+                enqueue_long(f"сортировка ({label})", lambda: do_sort(cfg, paths, panel, config_dir_rel, label))
         elif action in NATIVE_DELETE_ACTIONS:
             if item.get("confirm") and not messagebox.askyesno(
                 "Подтверждение", f"Точно выполнить «{item['label']}»?\nЭто удалит данные."
             ):
                 return
-            enqueue(item["label"], lambda: do_delete(cfg, paths, panel, NATIVE_DELETE_ACTIONS[action], item["label"]))
+            enqueue_long(item["label"], lambda: do_delete(cfg, paths, panel, NATIVE_DELETE_ACTIONS[action], item["label"]))
         elif action in NATIVE_REPORT_ACTIONS:
             def start_report(departments=None, **extra):
                 kwargs = {} if departments is None else {"departments": departments}
                 kwargs.update(extra)
-                enqueue(item["label"], lambda: do_report(
+                enqueue_long(item["label"], lambda: do_report(
                     cfg, paths, panel, NATIVE_REPORT_ACTIONS[action], item["label"], **kwargs))
 
             if action == "report_week":
@@ -487,7 +529,7 @@ def main():
             rows = [(name, count, ", ".join(folders) if len(folders) > 1 else "") for name, folders, count in found]
             panel.ask_reprimand(
                 rows,
-                lambda since, norms: enqueue(item["label"], lambda: do_reprimand(
+                lambda since, norms: enqueue_long(item["label"], lambda: do_reprimand(
                     cfg, paths, panel, since, norms, groups, item["label"])),
                 reprimand.parse_since,
             )
@@ -511,16 +553,17 @@ def main():
         overlay_cfg=cfg.get("overlay"),
         prices_path=paths["root"] / "Scripts" / "Reporter" / "data" / "prices.json",
         hotkey_labels=hotkey_labels,
+        duty_defaults=cfg,
     )
 
     hk = cfg["hotkeys"]
 
     # keyboard.add_hotkey() сверяет ТОЧНОЕ множество всех зажатых в системе клавиш с
     # набором клавиш хоткея — поэтому одиночный хоткей вроде F9 не срабатывает, если
-    # параллельно зажата вообще любая другая клавиша (например W при беге). Вместо
-    # add_hotkey используем on_press_key — она реагирует на саму клавишу независимо от
-    # того, что ещё зажато. Дубли (автоповтор ОС, два пути доставки) гасит press_guard.
+    # параллельно зажата вообще любая другая клавиша (например W при беге). Поэтому
+    # реагируем на саму клавишу. Дубли (автоповтор ОС, два пути доставки) гасит press_guard.
     guard = press_guard.PressGuard()
+    debounce = dedupe.Debounce(cfg.get("capture_debounce_sec", 1.0))
 
     # Клавиши цифрового блока ("num 0".."num 9") нельзя вешать по имени: у библиотеки имя
     # "num 0" совпадает с цифрой 0 верхнего ряда (и "num 1" цепляет ещё и запятую), и набор
@@ -531,12 +574,10 @@ def main():
         "num 5": 76, "num 6": 77, "num 7": 71, "num 8": 72, "num 9": 73,
     }
 
-    # Второй, независимый от хука путь: опрос состояния клавиш. Системный хук клавиатуры
-    # у процесса иногда «глохнет» (экземпляр перестаёт реагировать на нажатия, помогает только
-    # перезапуск), а GetAsyncKeyState от хука не зависит. Работает для клавиш цифрового блока
-    # при включённом NumLock и для F-клавиш; дубли гасит press_guard.
+    # ОСНОВНОЙ путь — опрос состояния клавиш (GetAsyncKeyState) в отдельном потоке: системный
+    # хук клавиатуры у процесса регулярно «глох», а опрос от него не зависит и не ждёт Tk.
+    # Хук оставлен запасным: опрос видит цифровой блок только при включённом NumLock.
     poll_targets = {}
-    hook_seen = {}
     user32 = ctypes.windll.user32
     user32.GetAsyncKeyState.argtypes = [ctypes.c_int]
     user32.GetAsyncKeyState.restype = ctypes.c_short
@@ -559,31 +600,28 @@ def main():
         except Exception:
             return True
 
-    def poll_hotkeys():
-        try:
-            typing_state["on"] = focus_is_text_field()
-            for key, handler in list(poll_targets.items()):
-                vk = POLL_VK.get(key)
-                if vk is None:
-                    continue
-                pressed = bool(user32.GetAsyncKeyState(vk) & 0x8000)
-                if pressed:
-                    if not typing_state["on"] and guard.claim(key, time.time(), from_poll=True):
-                        fired_at = time.time()
-                        handler()
-                        # если хук за 1.5 с так и не отозвался — это и есть «оглохший» экземпляр
-                        panel.root.after(1500, lambda k=key, t=fired_at: check_hook_heard(k, t))
-                elif guard.is_down(key):
-                    guard.release_seen_by_poll(key)
-        except Exception as e:
-            actionlog.log_action(paths["logs_dir"], "Ошибка опроса клавиш", "error", repr(e))
-        panel.root.after(25, poll_hotkeys)
+    def watch_focus():
+        typing_state["on"] = focus_is_text_field()
+        panel.root.after(25, watch_focus)
 
-    def check_hook_heard(key, fired_at):
-        if hook_seen.get(key, 0) < fired_at - 0.05:
-            actionlog.log_action(
-                paths["logs_dir"], "Хоткей сработал через опрос: хук клавиатуры молчал", "warn", key,
-            )
+    def poll_hotkeys():
+        last_error = 0.0
+        while True:
+            try:
+                for key, handler in list(poll_targets.items()):
+                    vk = POLL_VK.get(key)
+                    if vk is None:
+                        continue
+                    if user32.GetAsyncKeyState(vk) & 0x8000:
+                        if not typing_state["on"] and guard.claim(key, time.time(), from_poll=True):
+                            handler()
+                    elif guard.is_down(key):
+                        guard.release_seen_by_poll(key)
+            except Exception as e:
+                if time.time() - last_error > 60:
+                    last_error = time.time()
+                    actionlog.log_action(paths["logs_dir"], "Ошибка опроса клавиш", "error", repr(e))
+            time.sleep(0.01)
 
     def register_key(key, handler):
         keypad = key in NUMPAD_SCAN_CODES
@@ -594,7 +632,6 @@ def main():
         def on_down(event):
             if keypad and not event.is_keypad:
                 return
-            hook_seen[key] = time.time()
             if cfg.get("overlay", {}).get("debug"):
                 with open(SCRIPT_DIR / "hotkey_debug.log", "a", encoding="utf-8") as f:
                     f.write(f"{time.strftime('%H:%M:%S')} key={key} scan={event.scan_code} "
@@ -613,27 +650,23 @@ def main():
         keyboard.on_press_key(target, on_down)
         keyboard.on_release_key(target, on_up)
 
+    def once(key, label, job):
+        """Захват в очередь, но не чаще раза в секунду на клавишу."""
+        if debounce.allow(key):
+            enqueue(label, job)
+
     def register_hotkeys():
-        # низкоуровневый хук клавиатуры у Windows иногда тихо отваливается (например,
-        # если что-то ненадолго заблокировало его обработку — крэш игры тому виной или
-        # нет, установить надёжно нельзя) — поэтому переустанавливаем хоткеи с нуля
-        # целиком, а не полагаемся, что однажды зарегистрированные будут жить вечно.
-        keyboard.unhook_all()
-        register_key(hk["capture"], lambda: enqueue("скрин", lambda: do_capture(cfg, paths, panel)))
-        register_key(hk["tablet"], lambda: enqueue("планшет", lambda: do_tablet(cfg, paths, panel)))
-        # эти трогают виджеты Tk — обязательно через .after(), т.к. хоткей стреляет из чужого потока
+        register_key(hk["capture"], lambda: once("capture", "скрин", lambda: do_capture(cfg, paths, panel)))
+        register_key(hk["tablet"], lambda: once("tablet", "планшет", lambda: do_tablet(cfg, paths, panel)))
+        # эти трогают виджеты Tk — обязательно через очередь, т.к. хоткей стреляет из чужого потока
         register_key(hk["duty"], lambda: panel.post(panel.show_duty_popup))
         register_key(hk["cycle_mode"], lambda: panel.post(panel.cycle_mode))
         if "toggle_overlay" in hk:
             register_key(hk["toggle_overlay"], lambda: panel.post(panel.toggle_overlay))
 
-    def refresh_hotkeys_loop():
-        register_hotkeys()
-        panel.root.after(cfg.get("hotkey_refresh_interval_ms", 5 * 60 * 1000), refresh_hotkeys_loop)
-
     register_hotkeys()
-    panel.root.after(25, poll_hotkeys)
-    panel.root.after(cfg.get("hotkey_refresh_interval_ms", 5 * 60 * 1000), refresh_hotkeys_loop)
+    panel.root.after(25, watch_focus)
+    threading.Thread(target=poll_hotkeys, daemon=True, name="hotkey-poll").start()
 
     start_ui_watchdog(panel, paths, stream)
     panel.run()

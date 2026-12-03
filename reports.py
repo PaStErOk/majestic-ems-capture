@@ -6,6 +6,7 @@
 import os
 import re
 import subprocess
+import sys
 from datetime import datetime
 from pathlib import Path
 
@@ -46,7 +47,7 @@ def _run(script_name: str, reporter_dir: Path, reports_dir: Path, filename_prefi
         env.update(extra_env)
 
     proc = subprocess.run(
-        ["python", script_name],
+        [sys.executable, script_name],
         cwd=str(reporter_dir),
         input=confirm_input,
         capture_output=True,

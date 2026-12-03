@@ -20,7 +20,11 @@ def save_screenshot(image, category: str, unsorted_dir: Path, now: datetime = No
     folder.mkdir(parents=True, exist_ok=True)
     filename = make_filename(category, now)
     path = folder / filename
-    image.save(path, format="PNG")
+    # пишем во временный файл и переименовываем: сортировка идёт параллельно и не должна
+    # увидеть недописанный PNG
+    temp = path.with_suffix(".part")
+    image.save(temp, format="PNG")
+    os.replace(temp, path)
     return path
 
 

@@ -1,0 +1,8 @@
+keyboard
+winocr
+Pillow
+psutil
+pywin32
+PyGetWindow
+tzlocal
+tzdata

@@ -107,6 +107,11 @@ def _compress_or_convert_image(image_path: Path, log, convert_to_jpeg=False, jpe
         log(f"Ошибка при обработке {image_path}: {e}")
 
 
+# папки, которых нет в mapping.csv (в баллы не идут), но чьи скрины всё равно нужны в результате;
+# список можно переопределить ключом "extra_folders" в config.json сортировки
+DEFAULT_EXTRA_FOLDERS = ["Дежурство город", "Дежурство пригород", "Дежурство ПМП", "МП", "Скрин планшета"]
+
+
 def _process_files(config, mapping, config_dir: Path, log, window=None):
     source = (config_dir / config["source_dir"]).resolve()
     output = (config_dir / config["output_dir"]).resolve()
@@ -122,14 +127,19 @@ def _process_files(config, mapping, config_dir: Path, log, window=None):
 
     log(f"Используется локальный часовой пояс: {local_tz}")
 
+    allowed = set(mapping) | set(config.get("extra_folders", DEFAULT_EXTRA_FOLDERS))
     count = 0
     skipped = 0
+    ignored = 0
     for root, _, files in os.walk(source):
         for file in files:
             if not file.lower().endswith(".png"):
                 continue
             src_path = Path(root) / file
             folder_name = Path(root).name
+            if mapping and folder_name not in allowed:
+                ignored += 1  # служебные папки: «на проверку», корзина, копии по сменам и т. п.
+                continue
             target_folder_name = mapping.get(folder_name, folder_name)
             try:
                 created_local = _shot_time(src_path)
@@ -155,6 +165,8 @@ def _process_files(config, mapping, config_dir: Path, log, window=None):
                 count += 1
             except Exception as e:
                 log(f"Ошибка при обработке {src_path}: {e}")
+    if ignored:
+        log(f"Пропущено файлов из служебных папок: {ignored}")
     return count, skipped
 
 

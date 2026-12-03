@@ -1,7 +1,7 @@
 import os
 import csv
 import json
-from datetime import datetime, timedelta
+from datetime import datetime
 from collections import defaultdict
 from pathlib import Path
 
@@ -47,53 +47,8 @@ def parse_time_to_hours(time_str):
     h, m = map(int, time_str.split(":"))
     return h + m / 60
 
-# === НОВАЯ ФУНКЦИЯ: РАЗДЕЛЕНИЕ ДЕЖУРСТВА НА ДЕНЬ/НОЧЬ ===
-def split_duty_by_shifts(end_time, duration_str):
-    """Разделяет дежурство по дневной и ночной смене"""
-    h, m = map(int, duration_str.split(":"))
-    duration = timedelta(hours=h, minutes=m)
-    start_time = end_time - duration
-
-    def is_weekend(dt):
-        return dt.weekday() >= 5
-
-    def day_bounds(dt):
-        if is_weekend(dt):
-            return dt.replace(hour=12, minute=0, second=0), dt.replace(hour=20, minute=0, second=0)
-        else:
-            return dt.replace(hour=10, minute=0, second=0), dt.replace(hour=20, minute=0, second=0)
-
-    step = timedelta(minutes=5)
-    day_minutes = 0
-    night_minutes = 0
-    current = start_time
-
-    while current < end_time:
-        d_start, d_end = day_bounds(current)
-        if d_start <= current < d_end:
-            day_minutes += 5
-        else:
-            night_minutes += 5
-        current += step
-
-    day_hours = round(day_minutes / 60, 2)
-    night_hours = round(night_minutes / 60, 2)
-
-    # Коррекция "менее 20 мин — прибавляем соседней смене"
-    if 0 < day_hours < 0.33:
-        night_hours += day_hours
-        day_hours = 0
-    elif 0 < night_hours < 0.33:
-        day_hours += night_hours
-        night_hours = 0
-
-    def round_to_half(x):
-        return round(x * 2) / 2
-
-    return {
-        "day_hours": round_to_half(day_hours),
-        "night_hours": round_to_half(night_hours)
-    }
+# правила засчитывания дежурств — общие для недельного отчёта и отчёта на ранг
+from duty_rules import split_duty_by_shifts
 
 # === ЗАГРУЗКА ДАННЫХ ===
 prices_path = os.path.join(DATA_DIR, "prices.json")
@@ -234,6 +189,8 @@ for date, shift_type, location, link, duration in duty_entries:
         parts.append(f"дневная {day_h:.2f} ч" + (f" {{{points_day} баллов}}" if points_day else ""))
     if night_h:
         parts.append(f"ночная {night_h:.2f} ч" + (f" {{{points_night} баллов}}" if points_night else ""))
+    if not parts:
+        continue  # меньше 30 минут — не засчитывается
     total_text = f" — итого {total} баллов" if total else ""
     link_part = f" — {link}" if link else ""
 

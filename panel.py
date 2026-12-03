@@ -10,6 +10,7 @@ import tkinter as tk
 from tkinter import ttk
 
 import actionlog
+import duty_options
 import event_logger
 import sound
 from overlay import Overlay
@@ -52,7 +53,8 @@ def _bind_layout_independent_clipboard(root):
 class Panel:
     def __init__(self, modes, on_duty_stage, logs_dir, sounds_cfg,
                  menu_sections=None, on_menu_launch=None, overlay_cfg=None, prices_path=None,
-                 hotkey_labels=None):
+                 hotkey_labels=None, duty_defaults=None):
+        self.duty_defaults = duty_defaults or {}
         self.prices_path = prices_path
         hk = {"capture": "F9", "duty": "F10", "tablet": "F11", "cycle_mode": "F12"}
         hk.update(hotkey_labels or {})
@@ -232,7 +234,23 @@ class Panel:
 
         ttk.Checkbutton(
             popup, text="Писать также в общий (rank) лог", variable=rank_var
-        ).grid(row=len(locations), column=0, columnspan=4, sticky="w", padx=6, pady=(6, 6))
+        ).grid(row=len(locations), column=0, columnspan=4, sticky="w", padx=6, pady=(6, 2))
+
+        # что программа сама делает в игре; выбор запоминается
+        options = duty_options.load(self.logs_dir, self.duty_defaults)
+        option_vars = {key: tk.BooleanVar(value=value) for key, value in options.items()}
+
+        def save_options():
+            try:
+                duty_options.save(self.logs_dir, {k: v.get() for k, v in option_vars.items()})
+            except Exception as e:
+                self._report_ui_error("настройки дежурства", e)
+
+        for offset, (key, label) in enumerate((
+                ("send_chat", "Писать сообщение в чат фракции (/f)"),
+                ("open_phone", "Открывать телефон перед скрином (стрелка вверх)")), start=1):
+            ttk.Checkbutton(popup, text=label, variable=option_vars[key], command=save_options).grid(
+                row=len(locations) + offset, column=0, columnspan=4, sticky="w", padx=6, pady=(0, 4))
 
     # ---- попап DI-событий ----
     def show_di_popup(self):
