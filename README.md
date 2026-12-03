@@ -1,6 +1,8 @@
 # Majestic Capture
 
-Помощник для отчётов EMS на Majestic RP: скрины по горячим клавишам, распознавание через
+Сделано для EMS на Majestic RP, сервер №10 (Washington).
+
+Помощник для отчётов EMS: скрины по горячим клавишам, распознавание через
 Windows OCR, учёт дежурств и событий, сортировка и расчёт баллов.
 
 ## Автор
@@ -21,7 +23,9 @@ Num 2 — планшет, Num 3 — режим, Num 9 — оверлей.
 
 ## Настройки
 - `config.local.json` (создаётся вручную, в git не попадает) — личные значения поверх
-  `config.json`, например `{"gov_report": {"person": "<@ID> Имя Фамилия | статик"}}`.
+  `config.json`. Здесь же ID ролей для пингов:
+  `{"gov_report": {"person": "<@ID> Имя Фамилия | статик", "pings": "<@&ID> <@&ID>"},`
+  ` "awards": {"roles": ["ID", "ID"]}}`
 - `config.json` — клавиши, оверлей, зоны OCR, защита от повторов (`capture_debounce_sec`,
   `duplicate_window_sec`).
 - `Scripts/Reporter/data/prices.json`, `gov_prices.json` — баллы и ставки.

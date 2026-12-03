@@ -12,7 +12,7 @@ GRAMOTA, MEDAL = "gramota", "medal"
 TITLES = {GRAMOTA: "Грамоты имени Гиппократа", MEDAL: "Медали Спаситель жизней"}
 FOLDERS = {GRAMOTA: "Грамота Гиппократа", MEDAL: "Медаль Спаситель жизней"}
 DEFAULTS = {"min_pmp": 20, "min_tenure": 10, "folders": ["ПМП", "ПМП с интерном"],
-            "roles": ["1334630929263497306", "1411056619202019481"]}
+            "roles": []}  # ID ролей для пинга задаются в config.local.json
 
 
 def settings(cfg: dict) -> dict:
@@ -57,6 +57,8 @@ def build_text(cfg: dict, kind: str, number: str, user_id: str, identity: str, p
     options = settings(cfg)
     if not (number and user_id and position and link):
         raise ValueError("Заполни номер, Discord ID, должность и ссылку")
+    if not options["roles"]:
+        raise ValueError("Не заданы ID ролей: config.local.json → awards → roles")
     lines = [f"1. Запрос на получение {TITLES[kind]} № {number}",
              "2. " + " | ".join(x for x in (f"<@{user_id}>", identity) if x),
              f"3. {position}", f"4. {link}"]

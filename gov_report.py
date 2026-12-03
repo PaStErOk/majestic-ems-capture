@@ -15,7 +15,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 DEFAULT_PERSON = "<@ВАШ_DISCORD_ID> Имя Фамилия | 00000"
-DEFAULT_PINGS = "<@&1334630929263497306>   <@&1365394692484894831> <@&1214392747725815829>"
+DEFAULT_PINGS = "<@&ID_РОЛИ_1> <@&ID_РОЛИ_2> <@&ID_РОЛИ_3>"
 DATE_FORMAT = "%Y-%m-%d %H:%M:%S"
 
 LOCATION_SHORT = {"ELSH": "ELSH", "Sandy Shores": "SH", "Paleto Bay": "PB"}
