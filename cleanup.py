@@ -19,7 +19,7 @@ def _wipe_and_recreate(path: Path):
 def delete_week(root: Path, gov_screens_folder: str = "GOV скрины"):
     _delete_file(root / "Scripts" / "Sorting" / "sorting_log.txt")
     for name in ["duty_log_week.csv", "others_log_week.csv", "instructor_log_week.csv", "di_log_week.csv",
-                 "mem_log_week.csv"]:
+                 "mem_log_week.csv", "had_log_week.csv"]:
         _delete_file(root / "Logs" / name)
     _wipe_and_recreate(root / "Недельник")
     # скрины дежурств, разложенные для GOV-отчёта, относятся к той же неделе

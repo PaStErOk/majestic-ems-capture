@@ -13,6 +13,8 @@ import actionlog
 import departments
 import duty_options
 import event_logger
+import gov_report
+import gov_ui
 import sound
 from overlay import Overlay
 
@@ -327,7 +329,7 @@ class Panel:
         dt_entry.insert(0, event_logger.now_msk_str())
         dt_entry.grid(row=5, column=0, columnspan=2, padx=8, pady=2)
 
-        tk.Label(popup, text="Кол-во гос. волн (только для этого события):").grid(row=6, column=0, sticky="w", padx=8, pady=(8, 2))
+        tk.Label(popup, text="Количество (гос. волны / проверенные отчёты IN):").grid(row=6, column=0, sticky="w", padx=8, pady=(8, 2))
         count_entry = tk.Entry(popup, width=10)
         count_entry.insert(0, "1")
         count_entry.grid(row=7, column=0, sticky="w", padx=8, pady=2)
@@ -338,29 +340,41 @@ class Panel:
         )
 
         result_var = tk.StringVar(value="")
-        tk.Label(popup, textvariable=result_var, fg="#206020").grid(row=10, column=0, columnspan=2, pady=(2, 8))
+        tk.Label(popup, textvariable=result_var, fg="#206020").grid(row=12, column=0, columnspan=2, pady=(2, 8))
+
+        tk.Label(popup, text="Статик кандидата (для собеседования и заявки):").grid(
+            row=9, column=0, sticky="w", padx=8, pady=(4, 2))
+        candidate_entry = tk.Entry(popup, width=14)
+        candidate_entry.grid(row=10, column=0, sticky="w", padx=8, pady=2)
 
         def submit():
             event = event_var.get()
             link = link_entry.get().strip()
             dt_str = dt_entry.get().strip()
             count = None
-            if event == "Подача гос. волны":
+            candidate = candidate_entry.get().strip() if event in gov_report.HIRE_EVENTS else ""
+            if event in gov_report.HIRE_EVENTS and not candidate.isdigit():
+                result_var.set("⚠️ Укажи статик кандидата (цифры)")
+                return
+            if event in event_logger.DI_COUNTED:
                 try:
                     count = int(count_entry.get().strip())
+                    if count < 1:
+                        raise ValueError
                 except ValueError:
-                    result_var.set("⚠️ Некорректное количество волн")
+                    result_var.set("⚠️ Некорректное количество")
                     return
             try:
-                event_logger.log_di(self.logs_dir, dt_str, event, link, count, rank_var.get())
+                event_logger.log_di(self.logs_dir, dt_str, event, link, count, rank_var.get(), candidate)
             except Exception as e:
                 result_var.set(f"⚠️ Ошибка: {e}")
                 return
             result_var.set("✅ Записано")
             sound.play("log_ok", self.sounds_cfg)
             link_entry.delete(0, tk.END)
+            candidate_entry.delete(0, tk.END)
 
-        tk.Button(popup, text="Записать", command=submit).grid(row=9, column=0, columnspan=2, pady=6)
+        tk.Button(popup, text="Записать", command=submit).grid(row=11, column=0, columnspan=2, pady=6)
 
     # ---- попап событий инструктора ----
     def show_instructor_popup(self):
@@ -716,90 +730,9 @@ class Panel:
         tk.Button(btns, text="Отмена", width=10, command=popup.destroy).pack(side="left", padx=4)
         fields["stazh"].focus_set()
 
-    # ---- параметры GOV-отчёта ----
+    # ---- окна GOV (см. gov_ui.py) ----
     def ask_gov_params(self, on_ok, person="", pings=""):
-        """on_ok(number, department, link, person, pings). person/pings — шаблоны из конфига:
-        в person подставляется ID аккаунта вместо <@...>, pings собирается из введённых ID ролей."""
-        state_path = self.logs_dir / "gov_report_state.json"
-        try:
-            saved = json.loads(state_path.read_text(encoding="utf-8"))
-        except Exception:
-            saved = {}
-        try:
-            next_number = str(int(saved.get("number", "")) + 1)
-        except ValueError:
-            next_number = ""
-
-        popup = tk.Toplevel(self.root)
-        popup.title("GOV-отчёт")
-        popup.attributes("-topmost", True)
-        popup.geometry("+120+80")
-        popup.resizable(False, False)
-        tk.Label(popup, text="Данные для шапки GOV-отчёта", font=("Segoe UI", 9, "bold")).grid(
-            row=0, column=0, columnspan=2, padx=12, pady=(10, 4), sticky="w")
-
-        tk.Label(popup, text="№ отчёта:").grid(row=1, column=0, sticky="w", padx=(12, 6), pady=3)
-        number_entry = tk.Entry(popup, width=12)
-        number_entry.insert(0, next_number)
-        number_entry.grid(row=1, column=1, sticky="w", pady=3)
-        tk.Label(popup, text="Отдел:").grid(row=2, column=0, sticky="w", padx=(12, 6), pady=3)
-        dept_entry = tk.Entry(popup, width=12)
-        dept_entry.insert(0, saved.get("department", "MEM"))
-        dept_entry.grid(row=2, column=1, sticky="w", pady=3)
-        tk.Label(popup, text="Проделанная работа (ссылка):").grid(
-            row=3, column=0, columnspan=2, sticky="w", padx=12, pady=(6, 0))
-        link_entry = tk.Entry(popup, width=46)
-        link_entry.grid(row=4, column=0, columnspan=2, padx=12, pady=3)
-
-        def first_ids(text, role):
-            found = re.findall(r"<@&(\d+)>" if role else r"<@!?(\d+)>", text)
-            return " ".join(found)
-
-        tk.Label(popup, text="Мой Discord ID (аккаунта):").grid(
-            row=5, column=0, columnspan=2, sticky="w", padx=12, pady=(6, 0))
-        user_entry = tk.Entry(popup, width=46)
-        user_entry.insert(0, saved.get("user_id") or self._load_profile().get("user_id") or first_ids(person, False))
-        user_entry.grid(row=6, column=0, columnspan=2, padx=12, pady=3)
-        tk.Label(popup, text="ID ролей для пинга (через пробел):").grid(
-            row=7, column=0, columnspan=2, sticky="w", padx=12, pady=(6, 0))
-        roles_entry = tk.Entry(popup, width=46)
-        roles_entry.insert(0, saved.get("role_ids") or first_ids(pings, True))
-        roles_entry.grid(row=8, column=0, columnspan=2, padx=12, pady=3)
-        error_var = tk.StringVar()
-        tk.Label(popup, textvariable=error_var, fg="#a00000").grid(row=9, column=0, columnspan=2)
-
-        def confirm():
-            number, department, link = number_entry.get().strip(), dept_entry.get().strip(), link_entry.get().strip()
-            if not number or not department or not link:
-                error_var.set("Заполни номер, отдел и ссылку")
-                return
-            # ID можно вставлять как есть или вместе с <@...> / <@&...> — берём только цифры
-            user_ids = re.findall(r"\d{5,}", user_entry.get())
-            role_ids = re.findall(r"\d{5,}", roles_entry.get())
-            if not user_ids:
-                error_var.set("Укажи свой Discord ID (только цифры)")
-                return
-            if not role_ids:
-                error_var.set("Укажи ID хотя бы одной роли")
-                return
-            try:
-                state_path.write_text(json.dumps({
-                    "number": number, "department": department,
-                    "user_id": user_ids[0], "role_ids": " ".join(role_ids),
-                }, ensure_ascii=False), encoding="utf-8")
-            except Exception:
-                pass
-            self._save_profile(user_id=user_ids[0])
-            person_text = re.sub(r"<@!?[^>]*>", f"<@{user_ids[0]}>", person, count=1) if "<@" in person                 else f"<@{user_ids[0]}> {person}".strip()
-            pings_text = "   ".join(f"<@&{r}>" for r in role_ids)
-            popup.destroy()
-            on_ok(number, department, link, person_text, pings_text)
-
-        btns = tk.Frame(popup)
-        btns.grid(row=10, column=0, columnspan=2, pady=10)
-        tk.Button(btns, text="Сформировать", width=14, command=confirm).pack(side="left", padx=4)
-        tk.Button(btns, text="Отмена", width=10, command=popup.destroy).pack(side="left", padx=4)
-        link_entry.focus_set()
+        gov_ui.ask_gov_params(self, on_ok, person, pings)
 
     # ---- неделя для сортировки недельника ----
     def ask_week_close(self, on_ok, current_window, window_for_close):
@@ -940,6 +873,15 @@ class Panel:
         popup.geometry("+120+80")
 
         row = 0
+        tk.Label(popup, text="GOV", font=("Segoe UI", 9, "bold")).grid(row=row, column=0, sticky="w", padx=6, pady=(8, 2))
+        row += 1
+        extra = [("Грамота / медаль", gov_ui.show_awards_popup)]
+        if "had" in departments.load(self.logs_dir):
+            extra.append(("HAD: записать работу", gov_ui.show_had_popup))
+        for label, show in extra:
+            tk.Button(popup, text=label, width=28, command=lambda s=show: s(self)).grid(
+                row=row, column=0, padx=12, pady=2, sticky="w")
+            row += 1
         for section in self.menu_sections:
             tk.Label(
                 popup, text=section["section"], font=("Segoe UI", 9, "bold")

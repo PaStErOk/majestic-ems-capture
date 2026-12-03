@@ -4,6 +4,8 @@ import zoneinfo
 from datetime import datetime
 from pathlib import Path
 
+import gov_report
+
 MSK = zoneinfo.ZoneInfo("Europe/Moscow")
 
 HEADER = ["Дата и время", "Вид события", "Ссылка на сообщение", "Баллы"]
@@ -70,17 +72,42 @@ def _append_row(path: Path, row, header=HEADER):
         writer.writerow(row)
 
 
-def log_di(logs_dir: Path, dt_str: str, event: str, link: str, count=None, also_rank: bool = False):
+DI_HEADER = HEADER + ["Статик кандидата"]
+DI_COUNTED = (gov_report.WAVE_EVENT,) + gov_report.REPORT_EVENTS  # события, где указывают количество
+HAD_HEADER = ["Дата и время", "Вид работы", "Ссылка на сообщение", "Количество"]
+HAD_MIN_REQUESTS = 5
+
+
+def log_had(logs_dir: Path, dt_str: str, event: str, link: str, amount: str = ""):
+    """Работа HAD для GOV-отчёта. amount — часы для адм. дежурства, запросы для перекличек."""
+    dt_str = parse_dt(dt_str)
+    if event not in gov_report.HAD_PAYMENTS:
+        raise ValueError(f"Неизвестный вид работы: {event!r}")
+    amount = str(amount).strip()
+    value = int(amount) if amount.isdigit() else 0
+    if event == gov_report.HAD_ADMIN_DUTY:
+        if value < 1:
+            raise ValueError("Укажи число полных часов")
+    elif event == gov_report.HAD_RADIO:
+        if value < HAD_MIN_REQUESTS:
+            raise ValueError(f"Нужно минимум {HAD_MIN_REQUESTS} запросов за сеанс")
+    else:
+        value = 1
+    _append_row(logs_dir / "had_log_week.csv", [dt_str, event, link, value], HAD_HEADER)
+
+
+def log_di(logs_dir: Path, dt_str: str, event: str, link: str, count=None, also_rank: bool = False,
+           candidate: str = ""):
     dt_str = parse_dt(dt_str)
     base_points = DI_EVENTS[event]
-    if event == "Подача гос. волны" and count:
+    if event in DI_COUNTED and count:
         points_field = f"{base_points},{count}"
     else:
         points_field = str(base_points)
-    row = [dt_str, event, link, points_field]
-    _append_row(logs_dir / "di_log_week.csv", row)
+    row = [dt_str, event, link, points_field, candidate]
+    _append_row(logs_dir / "di_log_week.csv", row, DI_HEADER)
     if also_rank:
-        _append_row(logs_dir / "di_log.csv", row)
+        _append_row(logs_dir / "di_log.csv", row, DI_HEADER)
 
 
 def log_instructor(logs_dir: Path, dt_str: str, event: str, link: str, points: int):

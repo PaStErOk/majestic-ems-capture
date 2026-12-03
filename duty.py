@@ -58,7 +58,8 @@ def _release_stuck_keys():
             pass
 
 DUTY_LOG_HEADER = [
-    "Дата и время", "Дежурство", "Тип дежурства", "Ссылка на сообщение", "Отстоял (часы:минуты)"
+    "Дата и время", "Дежурство", "Тип дежурства", "Ссылка на сообщение", "Отстоял (часы:минуты)",
+    "Перерывы между скринами"
 ]
 
 
@@ -161,7 +162,23 @@ def _append_duty_row(path: Path, row: list):
         writer.writerow(row)
 
 
-def handle_stage(location_code: str, stage: str, logs_dir: Path, also_rank: bool = False):
+def _shot_times(state: dict) -> list:
+    return [datetime.fromisoformat(t) for t in state.get("shots") or [state["start"]]]
+
+
+def find_gaps(times: list, max_gap_min: int) -> str:
+    """Перерывы между соседними скринами этапов длиннее нормы: «13:00–13:50, …»."""
+    return ", ".join(f"{a:%H:%M}–{b:%H:%M}" for a, b in zip(times, times[1:])
+                     if (b - a).total_seconds() > max_gap_min * 60)
+
+
+def minutes_since_shot(state: dict, now=None) -> int:
+    now = now or datetime.now(MSK)
+    return int((now - _shot_times(state)[-1]).total_seconds() // 60)
+
+
+def handle_stage(location_code: str, stage: str, logs_dir: Path, also_rank: bool = False,
+                 max_gap_min: int = 35):
     """Обрабатывает нажатие Встал/Продолжил/Закончил. Возвращает (текст_сообщения, note)."""
     loc = LOCATIONS[location_code]
     text = loc[STAGE_KEY[stage]]
@@ -175,7 +192,13 @@ def handle_stage(location_code: str, stage: str, logs_dir: Path, also_rank: bool
         _save_state(logs_dir, {
             "location_code": location_code,
             "start": now.isoformat(),
+            "shots": [now.isoformat()],
         })
+    elif stage == "cont":
+        state = _load_state(logs_dir)
+        if state is not None and state.get("location_code") == location_code:
+            state["shots"] = [t.isoformat() for t in _shot_times(state)] + [now.isoformat()]
+            _save_state(logs_dir, state)
     elif stage == "end":
         state = _load_state(logs_dir)
         if state is None or state.get("location_code") != location_code:
@@ -184,7 +207,8 @@ def handle_stage(location_code: str, stage: str, logs_dir: Path, also_rank: bool
             start_dt = datetime.fromisoformat(state["start"])
             elapsed = (now - start_dt).total_seconds()
             duration_str = _format_hhmm(elapsed)
-            row = [now.strftime("%Y-%m-%d %H:%M:%S"), loc["duty"], loc["type"], "", duration_str]
+            gaps = "" if location_code == "ПМП" else find_gaps(_shot_times(state) + [now], max_gap_min)
+            row = [now.strftime("%Y-%m-%d %H:%M:%S"), loc["duty"], loc["type"], "", duration_str, gaps]
             _append_duty_row(logs_dir / "duty_log_week.csv", row)
             if also_rank:
                 _append_duty_row(logs_dir / "duty_log.csv", row)
@@ -192,5 +216,7 @@ def handle_stage(location_code: str, stage: str, logs_dir: Path, also_rank: bool
             note = f"✅ дежурство: {duration_str} ({loc['duty']} {loc['type']})".strip()
             if elapsed < 30 * 60:
                 note += " ⚠️ меньше 30 мин — в баллы не пойдёт"
+            if gaps:
+                note += f"\n⚠️ перерывы между скринами: {gaps}"
 
     return text, note

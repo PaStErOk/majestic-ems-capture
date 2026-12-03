@@ -9,6 +9,7 @@ EVENTS_FOLDER = "МП"
 # отдел -> (подпись галочки, режим, который он добавляет)
 DEPARTMENT_MODES = {
     "mem": ("Я работаю в MEM (режим «МП»)", EVENTS_MODE),
+    "had": ("Я работаю в HAD (выплаты GOV)", None),  # режима не добавляет
 }
 
 
@@ -26,4 +27,4 @@ def save(logs_dir: Path, enabled):
 
 
 def modes(base_modes, enabled) -> list:
-    return list(base_modes) + [mode for key, (_, mode) in DEPARTMENT_MODES.items() if key in enabled]
+    return list(base_modes) + [mode for key, (_, mode) in DEPARTMENT_MODES.items() if mode and key in enabled]

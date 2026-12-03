@@ -7,6 +7,9 @@
   "duty_shift_folder": "Дежурства по сменам",
   "duty_send_chat_message": false,
   "duty_open_phone": true,
+  "duty_reminder_min": 30,
+  "duty_max_gap_min": 35,
+  "awards": {"min_pmp": 20, "min_tenure": 10, "folders": ["ПМП", "ПМП с интерном"], "roles": ["1334630929263497306", "1411056619202019481"]},
   "capture_debounce_sec": 1.0,
   "duplicate_window_sec": {"таблетка": 60, "вакцина": 60, "оказание": 30, "отмена": 30, "справка": 3},
   "copy_jpeg_quality": 90,
@@ -87,6 +90,7 @@
   "sounds": {
     "enabled": true,
     "capture_ok": [1200, 100],
+    "duty_reminder": [[900, 200], [1200, 200]],
     "capture_warn": [[500, 130], [500, 130]],
     "capture_unrecognized": [[500, 130], [500, 130], [500, 130]],
     "duty": [800, 150],

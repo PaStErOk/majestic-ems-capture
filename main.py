@@ -248,7 +248,7 @@ def do_report(cfg, paths, panel, report_func, label, **report_kwargs):
     try:
         reports_dir = paths["root"] / "reports"
         text, filepath, warnings = report_func(paths["root"], reports_dir, **report_kwargs)
-        note = f"\n⚠️ пропущено строк в логах: {len(warnings)} (см. журнал действий)" if warnings else ""
+        note = f"\n⚠️ замечаний: {len(warnings)}" if warnings else ""
         panel.set_status(f"✅ Отчёт «{label}» готов\n{filepath.name}{note}")
         sound.play("log_ok", cfg["sounds"])
         for warning in warnings:
@@ -258,6 +258,8 @@ def do_report(cfg, paths, panel, report_func, label, **report_kwargs):
             details += f" | отделы: {','.join(report_kwargs['departments']) or 'только Прочее'}"
         actionlog.log_action(paths["logs_dir"], f"Отчёт: {label}", "ok", details)
         panel.post(lambda: panel.show_report_popup(label, text, filepath))
+        if warnings:
+            panel.post(lambda: messagebox.showwarning(f"{label}: проверьте перед отправкой", "\n\n".join(warnings[:15])))
     except Exception as e:
         panel.set_status(f"❌ Ошибка отчёта «{label}»: {e}")
         actionlog.log_action(paths["logs_dir"], f"Отчёт: {label}", "error", e)
@@ -283,7 +285,8 @@ def do_duty_stage(cfg, paths, panel, location_code, stage, also_rank):
         # состояние смены читаем ДО handle_stage: на «Закончил» оно там удаляется, а скрин
         # конца дежурства должен попасть в папку этой же смены
         shift = duty.load_active_shift(paths["logs_dir"])
-        text, note = duty.handle_stage(location_code, stage, paths["logs_dir"], also_rank=also_rank)
+        text, note = duty.handle_stage(location_code, stage, paths["logs_dir"], also_rank=also_rank,
+                                       max_gap_min=cfg.get("duty_max_gap_min", 35))
         if stage == "start":
             shift = duty.load_active_shift(paths["logs_dir"])  # смена только что началась
         elif shift is not None and shift.get("location_code") != location_code:
@@ -318,6 +321,8 @@ def do_duty_stage(cfg, paths, panel, location_code, stage, also_rank):
         gov_note = _copy_into_gov(cfg, paths, path, shift, DUTY_STAGE_LABELS.get(stage, ""))
 
         bodycam_note = "" if bodycam_ok else "\n⚠️ НЕТ bodycam — скрин в папке проверки!"
+        if location_code != "ПМП" and not options["open_phone"]:
+            bodycam_note += "\n⚠️ телефон не открывался — для GOV скрины дежурства нужны с телефоном"
         shown = f"/f {text}" if send_chat else text
         panel.set_status(f"{shown}\n{note}{bodycam_note}\n{path.name}{shift_note}{gov_note}")
         sound.play("duty" if bodycam_ok else "capture_warn", cfg["sounds"])
@@ -328,6 +333,28 @@ def do_duty_stage(cfg, paths, panel, location_code, stage, also_rank):
     except Exception as e:
         panel.set_status(f"❌ Ошибка дежурства: {e}")
         actionlog.log_action(paths["logs_dir"], f"Дежурство: {stage} ({location_code})", "error", e)
+
+
+def start_duty_reminder(cfg, paths, panel):
+    """Во время городского дежурства напоминает сделать очередной скрин («Продолжил»)."""
+    interval = cfg.get("duty_reminder_min", 30)
+    last = {"at": 0.0}
+
+    def check():
+        try:
+            shift = duty.load_active_shift(paths["logs_dir"])
+            if interval and shift and shift.get("location_code") != "ПМП":
+                minutes = duty.minutes_since_shot(shift)
+                if interval <= minutes < 240 and time.time() - last["at"] >= 120:  # забытую смену не пищим вечно
+                    last["at"] = time.time()
+                    panel.set_status(f"⏰ Скрин дежурства! Прошло {minutes} мин\n"
+                                     f"{panel.hotkey_labels['duty']} → «Продолжил»")
+                    sound.play("duty_reminder", cfg["sounds"])
+        except Exception as e:
+            actionlog.log_action(paths["logs_dir"], "Напоминание о дежурстве", "error", repr(e))
+        panel.root.after(15000, check)
+
+    panel.root.after(15000, check)
 
 
 def setup_logging():
@@ -514,11 +541,11 @@ def main():
             elif action == "report_gov":
                 gov_cfg = cfg.get("gov_report", {})
                 panel.ask_gov_params(
-                    lambda number, department, link, person, pings: start_report(
+                    lambda number, department, links, person, pings, window: start_report(
                         logs_dir=paths["logs_dir"],
                         prices_path=paths["root"] / "Scripts" / "Reporter" / "data" / "gov_prices.json",
-                        number=number, department=department, work_link=link,
-                        person=person, pings=pings,
+                        number=number, department=department, links=links,
+                        person=person, pings=pings, window=window,
                     ),
                     person=gov_cfg.get("person", gov_report.DEFAULT_PERSON),
                     pings=gov_cfg.get("pings", gov_report.DEFAULT_PINGS),
@@ -693,6 +720,7 @@ def main():
     panel.root.after(25, watch_focus)
     threading.Thread(target=poll_hotkeys, daemon=True, name="hotkey-poll").start()
 
+    start_duty_reminder(cfg, paths, panel)
     start_ui_watchdog(panel, paths, stream)
     panel.run()
 
