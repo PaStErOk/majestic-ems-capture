@@ -17,6 +17,7 @@ import keyboard
 
 import actionlog
 import compress
+import departments
 import press_guard
 import reprimand
 import capture
@@ -138,8 +139,25 @@ def _copy_into_gov(cfg, paths, screenshot_path, shift, stage_label) -> str:
         return ""
 
 
+def do_event_capture(cfg, paths, panel):
+    """Режим «Мероприятия»: снимок кладётся в свою папку как есть — без распознавания,
+    bodycam и баллов."""
+    img = grab_game_frame(cfg, panel)
+    path = storage.save_screenshot(img, departments.EVENTS_FOLDER, paths["unsorted_dir"])
+    storage.append_screenshot_log(paths["logs_dir"], {
+        "category": departments.EVENTS_FOLDER, "mode": departments.EVENTS_MODE, "action": "мероприятие",
+        "file": path.name, "status": "ok", "text": "",
+    })
+    shift_note = _copy_into_active_shift(cfg, paths, path)
+    panel.set_status(f"✅ Скрин мероприятия сохранён\n{path.name}{shift_note}")
+    sound.play("capture_ok", cfg["sounds"])
+
+
 def do_capture(cfg, paths, panel):
     try:
+        if panel.current_mode == departments.EVENTS_MODE:
+            do_event_capture(cfg, paths, panel)
+            return
         img = grab_game_frame(cfg, panel)
         text, action, bodycam_ok = detect.analyze(img, cfg)
         category = classify.category_for(action, panel.current_mode)
@@ -520,6 +538,8 @@ def main():
                     json.dumps({"path": str(Path(chosen))}, ensure_ascii=False), encoding="utf-8")
                 actionlog.log_action(paths["logs_dir"], "Папка для скринов GOV выбрана", "ok", chosen)
                 panel.set_status(f"✅ Скрины GOV теперь копируются ещё и в:\n{chosen}")
+        elif action == "settings":
+            panel.show_settings_popup()
         elif action == "reprimand":
             skip = {cfg["review_folder"], cfg.get("duty_shift_folder", "Дежурства по сменам")}
             found = reprimand.list_groups(paths["unsorted_dir"], skip, cfg.get("reprimand_groups"))

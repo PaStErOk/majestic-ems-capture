@@ -57,6 +57,9 @@
   },
   "modes": ["Город", "Сэнди", "Палето", "ПМП"],
   "menu": [
+    {"section": "Настройки", "items": [
+      {"label": "Настройки (отделы)", "action": "settings"}
+    ]},
     {"section": "Отчёты", "items": [
       {"label": "Недельный отчёт", "action": "report_week"},
       {"label": "Отчёт на ранг", "action": "report_rank"},

@@ -10,6 +10,7 @@ import tkinter as tk
 from tkinter import ttk
 
 import actionlog
+import departments
 import duty_options
 import event_logger
 import sound
@@ -59,7 +60,8 @@ class Panel:
         hk = {"capture": "F9", "duty": "F10", "tablet": "F11", "cycle_mode": "F12"}
         hk.update(hotkey_labels or {})
         self.hotkey_labels = hk
-        self.modes = modes
+        self.base_modes = list(modes)
+        self.modes = departments.modes(self.base_modes, departments.load(logs_dir))
         self.mode_index = 0
         self.on_duty_stage = on_duty_stage
         self.logs_dir = logs_dir
@@ -93,13 +95,9 @@ class Panel:
         tk.Label(self.root, text="Режим (локация):", font=("Segoe UI", 9, "bold")).pack(pady=(8, 2))
 
         self.mode_var = tk.StringVar(value=self.modes[self.mode_index])
-        mode_frame = tk.Frame(self.root)
-        mode_frame.pack()
-        for m in self.modes:
-            ttk.Radiobutton(
-                mode_frame, text=m, value=m, variable=self.mode_var,
-                command=self._on_mode_pick,
-            ).pack(side="left", padx=2)
+        self.mode_frame = tk.Frame(self.root)
+        self.mode_frame.pack()
+        self._build_mode_buttons()
 
         self.status_var = tk.StringVar(value=(
             f"Готов. {hk['capture']} — скрин, {hk['duty']} — дежурство,\n"
@@ -128,6 +126,60 @@ class Panel:
         self.root.after(50, self._poll_queue)
 
     # ---- режим ----
+    def _build_mode_buttons(self):
+        """Обычные режимы в первом ряду, режимы отделов — во втором (в один ряд не помещаются)."""
+        for child in self.mode_frame.winfo_children():
+            child.destroy()
+        rows = [self.base_modes, [m for m in self.modes if m not in self.base_modes]]
+        for names in rows:
+            if not names:
+                continue
+            row = tk.Frame(self.mode_frame)
+            row.pack()
+            for m in names:
+                ttk.Radiobutton(
+                    row, text=m, value=m, variable=self.mode_var, command=self._on_mode_pick,
+                ).pack(side="left", padx=2)
+        self.root.geometry("270x285" if rows[1] else "270x260")
+
+    def apply_departments(self, enabled):
+        current = self.current_mode
+        new_modes = departments.modes(self.base_modes, enabled)
+        if current not in new_modes:
+            current = new_modes[0]
+        # порядок важен: режим читает и рабочий поток, индекс не должен выйти за список
+        self.mode_index = 0
+        self.modes = new_modes
+        self.mode_index = new_modes.index(current)
+        self.mode_var.set(current)
+        self._build_mode_buttons()
+        if self.overlay:
+            self.overlay.set_mode(current)
+
+    def show_settings_popup(self):
+        popup = tk.Toplevel(self.root)
+        popup.title("Настройки")
+        popup.attributes("-topmost", True)
+        popup.geometry("+120+80")
+        popup.resizable(False, False)
+        tk.Label(popup, text="Мои отделы", font=("Segoe UI", 9, "bold")).pack(padx=12, pady=(10, 4), anchor="w")
+        enabled = departments.load(self.logs_dir)
+        variables = {}
+
+        def changed():
+            chosen = {key for key, var in variables.items() if var.get()}
+            try:
+                departments.save(self.logs_dir, chosen)
+            except Exception as e:
+                self._report_ui_error("настройки отделов", e)
+            self.apply_departments(chosen)
+
+        for key, (label, _) in departments.DEPARTMENT_MODES.items():
+            variables[key] = tk.BooleanVar(value=key in enabled)
+            ttk.Checkbutton(popup, text=label, variable=variables[key], command=changed).pack(
+                anchor="w", padx=16, pady=2)
+        tk.Button(popup, text="Закрыть", width=12, command=popup.destroy).pack(pady=10)
+
     def _on_mode_pick(self):
         self.mode_index = self.modes.index(self.mode_var.get())
         if self.overlay:
