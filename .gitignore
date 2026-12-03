@@ -2,6 +2,7 @@
 __pycache__/
 *.pyc
 *.part
+*.bak
 *.log
 sorting_log.txt
 _backup_*/
@@ -14,5 +15,6 @@ reports/
 GOV скрины/
 GOV отчёты/
 Документы из архива/
+*.spec
 build/
 dist/

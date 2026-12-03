@@ -1,11 +1,11 @@
 import ctypes
 import time
 import tkinter as tk
-from pathlib import Path
 
+import apppaths
 import game_window
 
-DEBUG_LOG = Path(__file__).resolve().parent / "overlay_debug.log"
+DEBUG_LOG = apppaths.APP_DIR / "overlay_debug.log"
 
 GWL_EXSTYLE = -20
 WS_EX_LAYERED = 0x00080000

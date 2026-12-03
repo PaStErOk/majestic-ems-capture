@@ -16,6 +16,7 @@ from tkinter import filedialog, messagebox, ttk
 import keyboard
 
 import actionlog
+import apppaths
 import compress
 import departments
 import press_guard
@@ -36,7 +37,7 @@ import sound
 import storage
 from panel import Panel
 
-SCRIPT_DIR = Path(__file__).resolve().parent
+SCRIPT_DIR = apppaths.APP_DIR  # папка программы: рядом с main.py или с exe
 
 duplicate_guard = dedupe.DuplicateGuard()  # окна переопределяются из config.json в main()
 
@@ -140,16 +141,16 @@ def _copy_into_gov(cfg, paths, screenshot_path, shift, stage_label) -> str:
 
 
 def do_event_capture(cfg, paths, panel):
-    """Режим «Мероприятия»: снимок кладётся в свою папку как есть — без распознавания,
+    """Режим «МП» (мероприятия): снимок кладётся в свою папку как есть — без распознавания,
     bodycam и баллов."""
     img = grab_game_frame(cfg, panel)
     path = storage.save_screenshot(img, departments.EVENTS_FOLDER, paths["unsorted_dir"])
     storage.append_screenshot_log(paths["logs_dir"], {
-        "category": departments.EVENTS_FOLDER, "mode": departments.EVENTS_MODE, "action": "мероприятие",
+        "category": departments.EVENTS_FOLDER, "mode": departments.EVENTS_MODE, "action": "МП",
         "file": path.name, "status": "ok", "text": "",
     })
     shift_note = _copy_into_active_shift(cfg, paths, path)
-    panel.set_status(f"✅ Скрин мероприятия сохранён\n{path.name}{shift_note}")
+    panel.set_status(f"✅ Скрин МП сохранён\n{path.name}{shift_note}")
     sound.play("capture_ok", cfg["sounds"])
 
 
@@ -367,6 +368,9 @@ def start_ui_watchdog(panel, paths, stream):
 
 
 def main():
+    if "--selftest" in sys.argv:
+        sys.exit(apppaths.selftest())
+    created = apppaths.ensure_files()  # до всего остального: без config.json запуск невозможен
     stream = setup_logging()
     # два одновременно запущенных экземпляра ставят каждый свой хук — каждое нажатие тогда
     # обрабатывается дважды. Мьютекс не даёт запустить вторую копию.
@@ -382,6 +386,8 @@ def main():
     sound.configure(cfg.get("sounds", {}).get("enabled", True))
     duplicate_guard.windows.update(cfg.get("duplicate_window_sec", {}))
     actionlog.log_action(paths["logs_dir"], "Запуск программы")
+    for note in created:
+        actionlog.log_action(paths["logs_dir"], "Настройки", "ok", note)
 
     # Один постоянный рабочий поток на все "тяжёлые" действия (захват/OCR/дежурство),
     # вместо нового потока на каждое нажатие — так безопаснее для WinRT/OCR и позволяет

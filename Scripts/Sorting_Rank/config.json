@@ -5,7 +5,7 @@
   "auto_detect_timezone": true,
   "_comment_move_files": "false - копирует файлы, true - переносит файлы",
   "move_files": false,
-  "extra_folders": ["Дежурство город", "Дежурство пригород", "Дежурство ПМП", "МП", "Скрин планшета", "Мероприятия"],
+  "extra_folders": ["Дежурство город", "Дежурство пригород", "Дежурство ПМП", "Скрин планшета"],
   "delete_original_png": true,
   "convert_to_jpeg": true,
   "jpeg_quality": 85

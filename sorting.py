@@ -108,7 +108,7 @@ def _compress_or_convert_image(image_path: Path, log, convert_to_jpeg=False, jpe
 
 # папки, которых нет в mapping.csv (в баллы не идут), но чьи скрины всё равно нужны в результате;
 # список можно переопределить ключом "extra_folders" в config.json сортировки
-DEFAULT_EXTRA_FOLDERS = ["Дежурство город", "Дежурство пригород", "Дежурство ПМП", "МП", "Скрин планшета", "Мероприятия"]
+DEFAULT_EXTRA_FOLDERS = ["Дежурство город", "Дежурство пригород", "Дежурство ПМП", "Скрин планшета"]
 
 
 def _process_files(config, mapping, config_dir: Path, log, window=None):

@@ -3,12 +3,12 @@
 import json
 from pathlib import Path
 
-EVENTS_MODE = "Мероприятия"
-EVENTS_FOLDER = "Мероприятия"
+EVENTS_MODE = "МП"
+EVENTS_FOLDER = "МП"
 
 # отдел -> (подпись галочки, режим, который он добавляет)
 DEPARTMENT_MODES = {
-    "mem": ("Я работаю в MEM (режим «Мероприятия»)", EVENTS_MODE),
+    "mem": ("Я работаю в MEM (режим «МП»)", EVENTS_MODE),
 }
 
 
