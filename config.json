@@ -1,0 +1,90 @@
+{
+  "project_root": ".",
+  "unsorted_dir": "Не обработанные скрины",
+  "logs_dir": "Logs",
+  "review_folder": "_на проверку",
+  "tablet_folder": "Скрин планшета",
+  "duty_shift_folder": "Дежурства по сменам",
+  "duty_send_chat_message": false,
+  "copy_jpeg_quality": 90,
+  "gov_copy_enabled": true,
+  "gov_screens_folder": "GOV скрины",
+  "reprimand_groups": {
+    "Таблетки": ["Таблетки город", "Таблетки Палето", "Таблетки Сэнди", "ПМП таблетка"],
+    "Вакцинация": ["Вакцина город", "Вакцина Палето", "Вакцина Сэндик", "ПМП вакцина"],
+    "Мед. справки": ["Справка город", "Справка Палето", "Справка Сэндик"],
+    "ПМП": ["ПМП", "ПМП с интерном"],
+    "Дежурства": ["Дежурство город", "Дежурство пригород", "Дежурство ПМП"]
+  },
+  "ocr_lang": "ru",
+  "bodycam_crop": [0.0, 0.60, 0.20, 0.85],
+  "bodycam_keywords": ["bodycam", "воdусам", "rec from"],
+  "gov_report": {
+    "person": "<@ВАШ_DISCORD_ID> Oliver Jagermeister | 50212",
+    "pings": "<@&1334630929263497306>   <@&1365394692484894831> <@&1214392747725815829>"
+  },
+  "toast_box": [0.28, 0.78, 0.72, 1.0],
+  "exclude_boxes": [
+    [0.0, 0.40, 0.19, 0.58],
+    [0.86, 0.40, 1.0, 0.58]
+  ],
+  "require_bodycam": true,
+  "hotkeys": {
+    "capture": "num 0",
+    "duty": "num 1",
+    "tablet": "num 2",
+    "cycle_mode": "num 3",
+    "toggle_overlay": "num 9"
+  },
+  "overlay": {
+    "enabled": true,
+    "attach_to_process": "GTA5.exe",
+    "center_horizontal": true,
+    "offset_x": 20,
+    "top_margin": 15,
+    "width": 280,
+    "height": 100,
+    "alpha": 165,
+    "click_through": true,
+    "bg": "#101010",
+    "fg": "#ffffff",
+    "reassert_interval_ms": 30,
+    "refind_interval_ms": 2000,
+    "debug": false
+  },
+  "modes": ["Город", "Сэнди", "Палето", "ПМП"],
+  "menu": [
+    {"section": "Отчёты", "items": [
+      {"label": "Недельный отчёт", "action": "report_week"},
+      {"label": "Отчёт на ранг", "action": "report_rank"},
+      {"label": "GOV отчёт", "action": "report_gov"}
+    ]},
+    {"section": "Баллы (прайс)", "items": [
+      {"label": "Редактировать баллы", "action": "edit_prices"},
+      {"label": "Редактировать баллы GOV", "action": "edit_gov_prices"}
+    ]},
+    {"section": "Скриншоты", "items": [
+      {"label": "Проверка скриншотов", "action": "review_unsorted"},
+      {"label": "Скрины для выговора", "action": "reprimand"},
+      {"label": "Папка для скринов GOV", "action": "set_gov_folder"}
+    ]},
+    {"section": "Сортировка скринов", "items": [
+      {"label": "Сортировка (недельник)", "action": "sort_week"},
+      {"label": "Сортировка (ранг)", "action": "sort_rank"}
+    ]},
+    {"section": "Очистка (осторожно, удаляет данные!)", "items": [
+      {"label": "Удалить неделю", "action": "delete_week", "confirm": true},
+      {"label": "Удалить ранг", "action": "delete_rank", "confirm": true},
+      {"label": "Удалить несортированное", "action": "delete_unsorting", "confirm": true}
+    ]}
+  ],
+  "sounds": {
+    "enabled": true,
+    "capture_ok": [1200, 100],
+    "capture_warn": [[500, 130], [500, 130]],
+    "capture_unrecognized": [[500, 130], [500, 130], [500, 130]],
+    "duty": [800, 150],
+    "tablet": [1500, 90],
+    "log_ok": [1000, 80]
+  }
+}

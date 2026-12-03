@@ -1,0 +1,11 @@
+{
+  "source_dir": "../../Не обработанные скрины",
+  "output_dir": "../../Повышение",
+  "mapping_csv": "mapping.csv",
+  "auto_detect_timezone": true,
+  "_comment_move_files": "false - копирует файлы, true - переносит файлы",
+  "move_files": false,
+  "delete_original_png": true,
+  "convert_to_jpeg": true,
+  "jpeg_quality": 85
+}
