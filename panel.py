@@ -176,7 +176,7 @@ class Panel:
                 self._report_ui_error("настройки отделов", e)
             self.apply_departments(chosen)
 
-        for key, (label, _) in departments.DEPARTMENT_MODES.items():
+        for key, (label, _, _s) in departments.DEPARTMENT_MODES.items():
             variables[key] = tk.BooleanVar(value=key in enabled)
             ttk.Checkbutton(popup, text=label, variable=variables[key], command=changed).pack(
                 anchor="w", padx=16, pady=2)
@@ -342,7 +342,7 @@ class Panel:
         result_var = tk.StringVar(value="")
         tk.Label(popup, textvariable=result_var, fg="#206020").grid(row=12, column=0, columnspan=2, pady=(2, 8))
 
-        tk.Label(popup, text="Статик кандидата (для собеседования и заявки):").grid(
+        tk.Label(popup, text="Статик кандидата (необязательно, чтобы не посчитать дважды):").grid(
             row=9, column=0, sticky="w", padx=8, pady=(4, 2))
         candidate_entry = tk.Entry(popup, width=14)
         candidate_entry.grid(row=10, column=0, sticky="w", padx=8, pady=2)
@@ -353,8 +353,8 @@ class Panel:
             dt_str = dt_entry.get().strip()
             count = None
             candidate = candidate_entry.get().strip() if event in gov_report.HIRE_EVENTS else ""
-            if event in gov_report.HIRE_EVENTS and not candidate.isdigit():
-                result_var.set("⚠️ Укажи статик кандидата (цифры)")
+            if candidate and not candidate.isdigit():
+                result_var.set("⚠️ Статик кандидата — только цифры")
                 return
             if event in event_logger.DI_COUNTED:
                 try:
@@ -876,7 +876,7 @@ class Panel:
         tk.Label(popup, text="GOV", font=("Segoe UI", 9, "bold")).grid(row=row, column=0, sticky="w", padx=6, pady=(8, 2))
         row += 1
         extra = [("Грамота / медаль", gov_ui.show_awards_popup)]
-        if "had" in departments.load(self.logs_dir):
+        if "had" in departments.gov_sections(departments.load(self.logs_dir)):
             extra.append(("HAD: записать работу", gov_ui.show_had_popup))
         for label, show in extra:
             tk.Button(popup, text=label, width=28, command=lambda s=show: s(self)).grid(

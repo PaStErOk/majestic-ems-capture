@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import threading
 import tkinter as tk
 from datetime import datetime, timedelta
 from tkinter import ttk
@@ -10,6 +11,7 @@ import actionlog
 import awards
 import departments
 import event_logger
+import gov_collect
 import gov_report
 import sorting
 import sound
@@ -48,41 +50,167 @@ def default_close_date(now=None):
 
 
 def ask_gov_params(panel, on_ok, person="", pings=""):
-    """on_ok(number, department, links, person, pings, window)."""
+    """on_ok(number, department, links, person, pings, window, quantities).
+    Количества подставляются из журналов и правятся вручную; скрины недели собираются сами."""
+    cfg = panel.duty_defaults
+    root = panel.logs_dir.parent
+    unsorted_dir = root / cfg.get("unsorted_dir", "Не обработанные скрины")
+    prices_path = root / "Scripts" / "Reporter" / "data" / "gov_prices.json"
     state_path = panel.logs_dir / "gov_report_state.json"
     saved = _load_json(state_path)
+    enabled = departments.load(panel.logs_dir)
+    sections = departments.gov_sections(enabled)
     try:
         next_number = str(int(saved.get("number", "")) + 1)
     except ValueError:
         next_number = ""
+    default_department = next((name for key, name in
+                               (("ss", "СС"), ("vvk", "ВВК"), ("had", "HAD"), ("di", "DI")) if key in enabled), "DI")
 
     def ids(text, pattern):
         return " ".join(re.findall(pattern, text))
 
     popup = _popup(panel, "GOV-отчёт")
     number = _field(popup, 0, "№ выплаты:", next_number, 12)
-    department = _field(popup, 1, "Отдел:", saved.get("department", "MEM"), 12)
+    department = _field(popup, 1, "Отдел:", saved.get("department") or default_department, 12)
     close = _field(popup, 2, "Неделя закрывается (сб, 20:00):",
                    default_close_date().strftime("%d.%m.%Y"), 12)
     user = _field(popup, 3, "Мой Discord ID:",
                   saved.get("user_id") or panel._load_profile().get("user_id") or ids(person, r"<@!?(\d+)>"))
     roles = _field(popup, 4, "ID ролей для пинга:", saved.get("role_ids") or ids(pings, r"<@&(\d+)>"))
     default_link = _field(popup, 5, "Общая ссылка на скрины:")
-    fields = list(gov_report.LINK_FIELDS)
-    if "had" in departments.load(panel.logs_dir):
-        fields += gov_report.HAD_LINK_FIELDS
-    tk.Label(popup, text="Отдельные ссылки (пусто — берётся общая):", fg="#505050").grid(
-        row=6, column=0, columnspan=2, sticky="w", padx=12, pady=(6, 0))
-    link_entries = {key: _field(popup, 7 + i, f"{label}:") for i, (key, label) in enumerate(fields)}
-    row = 7 + len(fields)
+
+    table = tk.Frame(popup)
+    table.grid(row=6, column=0, columnspan=2, padx=12, pady=(8, 0), sticky="w")
+    for column, text in enumerate(("Работа", "Кол-во", "Своя ссылка (пусто — общая)")):
+        tk.Label(table, text=text, fg="#505050").grid(row=0, column=column, sticky="w", padx=(0, 6))
+    window = sorting.window_for_close(default_close_date())
+    auto = gov_report.auto_quantities(panel.logs_dir, window)
+    fields = [f for f in gov_report.FIELDS if f[2] is None or f[2] in sections or auto[f[0]]]
+    quantities, link_entries = {}, {}
+    total_text = tk.StringVar()
+    for i, (key, label, _) in enumerate(fields, start=1):
+        tk.Label(table, text=label).grid(row=i, column=0, sticky="w", padx=(0, 6), pady=1)
+        quantities[key] = tk.StringVar(value="0")
+        tk.Entry(table, textvariable=quantities[key], width=6).grid(row=i, column=1, sticky="w", padx=(0, 6))
+        link_entries[key] = tk.Entry(table, width=34)
+        link_entries[key].grid(row=i, column=2, sticky="w")
+
+    screens_text = tk.StringVar()
     error = tk.StringVar()
-    tk.Label(popup, textvariable=error, fg="#a00000").grid(row=row, column=0, columnspan=2)
+    loaded = {"window": window, "folder": None}
+
+    def read_quantities():
+        result = {}
+        for key, var in quantities.items():
+            text = str(var.get()).strip() or "0"
+            if not text.isdigit():
+                raise ValueError("Количество — целое число")
+            result[key] = int(text)
+        return result
+
+    def update_total(*_):
+        try:
+            prices = gov_report.load_prices(prices_path)
+            total = sum(item["money"] for item in gov_report.make_items(prices, read_quantities()))
+        except Exception:
+            total_text.set("Итого: —")
+            return
+        limits = prices["limits"]
+        if total < limits["min"]:
+            total_text.set(gov_report.below_minimum_message(total, limits["min"]))
+        elif total > limits["max"]:
+            total_text.set(f"Итого: {gov_report.money(limits['max'])} (максимум; работ на {gov_report.money(total)})")
+        else:
+            total_text.set(f"Итого: {gov_report.money(total)}")
+
+    def selected_window():
+        return sorting.window_for_close(datetime.strptime(close.get().strip(), "%d.%m.%Y").date())
+
+    def collect_screens(chosen):
+        screens_text.set("Собираю скрины недели…")
+        extra = _load_json(panel.logs_dir / "gov_target.json").get("path")
+
+        def work():
+            try:
+                folder, counts, problems = gov_collect.collect(
+                    cfg, root, unsorted_dir, panel.logs_dir, chosen, extra)
+                message = f"Скрины собраны — {gov_collect.summary(counts)}"
+                if problems:
+                    message += f"\n⚠️ {problems[0]}"
+                    for problem in problems:
+                        actionlog.log_action(panel.logs_dir, "GOV: сбор скринов", "warn", problem)
+            except Exception as e:
+                folder, message = None, f"⚠️ Скрины собрать не удалось: {e}"
+                actionlog.log_action(panel.logs_dir, "GOV: сбор скринов", "error", e)
+
+            def show():
+                loaded["folder"] = folder
+                if popup.winfo_exists():
+                    screens_text.set(message)
+
+            panel.post(show)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def reload():
+        try:
+            chosen = selected_window()
+        except ValueError:
+            error.set("Дата: ДД.ММ.ГГГГ")
+            return
+        loaded["window"] = chosen
+        found = gov_report.auto_quantities(panel.logs_dir, chosen)
+        shots = len(gov_collect.wave_shots(cfg, unsorted_dir, chosen))
+        if "recruit" in quantities:  # волны могли только заскринить, без записи в журнал DI
+            found["recruit"] = max(found["recruit"], shots // 2)
+        for key, var in quantities.items():
+            var.set(str(found[key]))
+        error.set("")
+        update_total()
+        gov_collect.ensure_discord_folders(cfg, root, sections)
+        collect_screens(chosen)
+
+    def open_folder(path):
+        if path is not None and hasattr(os, "startfile"):
+            os.startfile(path)
+
+    tk.Label(popup, textvariable=total_text, font=("Segoe UI", 9, "bold")).grid(
+        row=7, column=0, columnspan=2, padx=12, pady=(6, 0))
+    tk.Label(popup, textvariable=screens_text, wraplength=480, fg="#204060").grid(
+        row=8, column=0, columnspan=2, padx=12, pady=(4, 0))
+    tools = tk.Frame(popup)
+    tools.grid(row=9, column=0, columnspan=2, pady=4)
+    tk.Button(tools, text="Обновить за эту неделю", command=reload).pack(side="left", padx=4)
+    tk.Button(tools, text="Папка скринов", command=lambda: open_folder(loaded["folder"])).pack(side="left", padx=4)
+    tk.Button(tools, text="Папка для Discord", command=lambda: open_folder(
+        gov_collect.ensure_discord_folders(cfg, root, sections))).pack(side="left", padx=4)
+    tk.Label(popup, textvariable=error, fg="#a00000", wraplength=480).grid(row=10, column=0, columnspan=2)
 
     def confirm():
         links = {key: entry.get().strip() for key, entry in link_entries.items()}
         links["default"] = default_link.get().strip()
         user_ids = re.findall(r"\d{5,}", user.get())
         role_ids = re.findall(r"\d{5,}", roles.get())
+        try:
+            chosen = selected_window()
+        except ValueError:
+            error.set("Дата: ДД.ММ.ГГГГ")
+            return
+        if chosen != loaded["window"]:
+            reload()
+            error.set("Неделя изменена — количества обновлены, проверьте их")
+            return
+        try:
+            amounts = read_quantities()
+            prices = gov_report.load_prices(prices_path)
+        except Exception as e:
+            error.set(str(e))
+            return
+        total = sum(item["money"] for item in gov_report.make_items(prices, amounts))
+        if total < prices["limits"]["min"]:
+            error.set(gov_report.below_minimum_message(total, prices["limits"]["min"]))
+            return
         if not number.get().strip() or not department.get().strip():
             error.set("Заполни номер и отдел")
             return
@@ -91,11 +219,6 @@ def ask_gov_params(panel, on_ok, person="", pings=""):
             return
         if not user_ids or not role_ids:
             error.set("Укажи свой Discord ID и ID ролей")
-            return
-        try:
-            window = sorting.window_for_close(datetime.strptime(close.get().strip(), "%d.%m.%Y").date())
-        except ValueError:
-            error.set("Дата: ДД.ММ.ГГГГ")
             return
         try:
             state_path.write_text(json.dumps({
@@ -109,11 +232,14 @@ def ask_gov_params(panel, on_ok, person="", pings=""):
         else:
             person_text = f"<@{user_ids[0]}> {person}".strip()
         values = (number.get().strip(), department.get().strip(), links, person_text,
-                  " ".join(f"<@&{r}>" for r in role_ids), window)
+                  " ".join(f"<@&{r}>" for r in role_ids), chosen, amounts)
         popup.destroy()
         on_ok(*values)
 
-    tk.Button(popup, text="Сформировать", width=14, command=confirm).grid(row=row + 1, column=0, columnspan=2, pady=8)
+    tk.Button(popup, text="Сформировать", width=14, command=confirm).grid(row=11, column=0, columnspan=2, pady=8)
+    reload()
+    for var in quantities.values():
+        var.trace_add("write", update_total)
 
 
 def show_had_popup(panel):

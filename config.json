@@ -13,7 +13,7 @@
   "capture_debounce_sec": 1.0,
   "duplicate_window_sec": {"таблетка": 60, "вакцина": 60, "оказание": 30, "отмена": 30, "справка": 3},
   "copy_jpeg_quality": 90,
-  "gov_copy_enabled": true,
+  "gov_discord_folder": "Проверка действий дискорд",
   "gov_screens_folder": "GOV скрины",
   "reprimand_groups": {
     "Таблетки": ["Таблетки город", "Таблетки Палето", "Таблетки Сэнди", "ПМП таблетка"],

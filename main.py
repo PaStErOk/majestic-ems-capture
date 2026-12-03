@@ -8,7 +8,6 @@ import sys
 import threading
 import time
 import traceback
-from datetime import datetime
 from pathlib import Path
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
@@ -104,60 +103,28 @@ def gov_target_dir(paths):
         return None
 
 
-def _copy_into_gov(cfg, paths, screenshot_path, shift, stage_label) -> str:
-    """Скрины этапов городского дежурства (не ПМП) сразу раскладываем для GOV-отчёта:
-    «GOV скрины/Неделя до <суббота>/<смена>/…» — неделя по МСК (сб 20:00 — сб 19:59) определяется
-    по началу смены. Копии сжатые; оригиналы и папки смен не трогаем. Возвращает строку для статуса."""
-    if not shift or not cfg.get("gov_copy_enabled", True):
-        return ""
-    if shift.get("location_code") == "ПМП":
-        return ""  # ПМП в GOV не идёт
-    try:
-        start = datetime.fromisoformat(shift["start"])
-        week_end = sorting.week_window(start)[1]
-        week_dir = paths["root"] / cfg.get("gov_screens_folder", "GOV скрины") / f"Неделя до {week_end:%Y-%m-%d}"
-        elapsed = duty.elapsed_str(shift).replace(":", "-")
-        shift_name = duty.shift_folder_name(shift)
-        saved = compress.save_copy(
-            screenshot_path, week_dir / shift_name,
-            cfg.get("copy_jpeg_quality", compress.DEFAULT_QUALITY),
-            stem=f"{elapsed} {stage_label} {screenshot_path.stem}")
-        note = f"\n→ GOV: неделя до {week_end:%d.%m}"
-        target = gov_target_dir(paths)
-        if target is not None:
-            try:
-                target_dir = target / f"Неделя до {week_end:%Y-%m-%d}" / shift_name
-                target_dir.mkdir(parents=True, exist_ok=True)
-                if not (target_dir / saved.name).exists():
-                    shutil.copy2(saved, target_dir / saved.name)
-                note += f" + в «{target.name}»"
-            except Exception as e:  # папка недоступна (диск отключён и т. п.) — основная раскладка не страдает
-                actionlog.log_action(paths["logs_dir"], "GOV: не удалось скопировать в выбранную папку", "error", e)
-                note += "\n⚠️ в выбранную папку скопировать не удалось"
-        return note
-    except Exception as e:
-        actionlog.log_action(paths["logs_dir"], "GOV: не удалось разложить скрин дежурства", "error", e)
-        return ""
-
-
-def do_event_capture(cfg, paths, panel):
-    """Режим «МП» (мероприятия): снимок кладётся в свою папку как есть — без распознавания,
-    bodycam и баллов."""
+def do_simple_capture(cfg, paths, panel, mode):
+    """Режимы «МП» и «Гос. волна»: снимок кладётся в свою папку как есть — без распознавания
+    действий и баллов. Для гос. волны только предупреждаем, если не видно bodycam."""
     img = grab_game_frame(cfg, panel)
-    path = storage.save_screenshot(img, departments.EVENTS_FOLDER, paths["unsorted_dir"])
+    folder = departments.SIMPLE_MODES[mode]
+    warning = ""
+    if mode == departments.WAVE_MODE and not check_bodycam(cfg, img):
+        warning = "\n⚠️ bodycam не распознана — проверьте скрин"
+    path = storage.save_screenshot(img, folder, paths["unsorted_dir"])
     storage.append_screenshot_log(paths["logs_dir"], {
-        "category": departments.EVENTS_FOLDER, "mode": departments.EVENTS_MODE, "action": "МП",
+        "category": folder, "mode": mode, "action": mode,
         "file": path.name, "status": "ok", "text": "",
     })
     shift_note = _copy_into_active_shift(cfg, paths, path)
-    panel.set_status(f"✅ Скрин МП сохранён\n{path.name}{shift_note}")
-    sound.play("capture_ok", cfg["sounds"])
+    panel.set_status(f"✅ Скрин «{mode}» сохранён\n{path.name}{warning}{shift_note}")
+    sound.play("capture_warn" if warning else "capture_ok", cfg["sounds"])
 
 
 def do_capture(cfg, paths, panel):
     try:
-        if panel.current_mode == departments.EVENTS_MODE:
-            do_event_capture(cfg, paths, panel)
+        if panel.current_mode in departments.SIMPLE_MODES:
+            do_simple_capture(cfg, paths, panel, panel.current_mode)
             return
         img = grab_game_frame(cfg, panel)
         text, action, bodycam_ok = detect.analyze(img, cfg)
@@ -318,13 +285,12 @@ def do_duty_stage(cfg, paths, panel, location_code, stage, also_rank):
         shift_note = _copy_into_active_shift(cfg, paths, path, shift, DUTY_STAGE_LABELS.get(stage, ""))
         if not shift_note and stage != "start":
             shift_note = "\n⚠️ смена не найдена — скрин не попал в папку смены"
-        gov_note = _copy_into_gov(cfg, paths, path, shift, DUTY_STAGE_LABELS.get(stage, ""))
 
         bodycam_note = "" if bodycam_ok else "\n⚠️ НЕТ bodycam — скрин в папке проверки!"
         if location_code != "ПМП" and not options["open_phone"]:
             bodycam_note += "\n⚠️ телефон не открывался — для GOV скрины дежурства нужны с телефоном"
         shown = f"/f {text}" if send_chat else text
-        panel.set_status(f"{shown}\n{note}{bodycam_note}\n{path.name}{shift_note}{gov_note}")
+        panel.set_status(f"{shown}\n{note}{bodycam_note}\n{path.name}{shift_note}")
         sound.play("duty" if bodycam_ok else "capture_warn", cfg["sounds"])
         actionlog.log_action(
             paths["logs_dir"], f"Дежурство: {stage} ({location_code})", status,
@@ -541,11 +507,11 @@ def main():
             elif action == "report_gov":
                 gov_cfg = cfg.get("gov_report", {})
                 panel.ask_gov_params(
-                    lambda number, department, links, person, pings, window: start_report(
+                    lambda number, department, links, person, pings, window, quantities: start_report(
                         logs_dir=paths["logs_dir"],
                         prices_path=paths["root"] / "Scripts" / "Reporter" / "data" / "gov_prices.json",
                         number=number, department=department, links=links,
-                        person=person, pings=pings, window=window,
+                        person=person, pings=pings, window=window, quantities=quantities,
                     ),
                     person=gov_cfg.get("person", gov_report.DEFAULT_PERSON),
                     pings=gov_cfg.get("pings", gov_report.DEFAULT_PINGS),
@@ -564,13 +530,13 @@ def main():
         elif action == "set_gov_folder":
             current = gov_target_dir(paths)
             chosen = filedialog.askdirectory(
-                parent=panel.root, title="Папка для скринов GOV (туда будут копироваться скрины дежурств)",
+                parent=panel.root, title="Папка для скринов GOV (туда тоже копируются собранные скрины недели)",
                 initialdir=str(current) if current and current.exists() else str(paths["root"]))
             if chosen:
                 (paths["logs_dir"] / "gov_target.json").write_text(
                     json.dumps({"path": str(Path(chosen))}, ensure_ascii=False), encoding="utf-8")
                 actionlog.log_action(paths["logs_dir"], "Папка для скринов GOV выбрана", "ok", chosen)
-                panel.set_status(f"✅ Скрины GOV теперь копируются ещё и в:\n{chosen}")
+                panel.set_status(f"✅ При сборе скрины GOV копируются ещё и в:\n{chosen}")
         elif action == "settings":
             panel.show_settings_popup()
         elif action == "reprimand":

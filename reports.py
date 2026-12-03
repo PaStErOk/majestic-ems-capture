@@ -57,6 +57,6 @@ def run_rank_report(root: Path, reports_dir: Path, profile=None, identity=""):
 
 
 def run_gov_report(root: Path, reports_dir: Path, logs_dir: Path, prices_path: Path, number: str,
-                   department: str, links: dict, person: str, pings: str, window=None):
-    text, warnings = gov_report.build(logs_dir, prices_path, number, department, links, person, pings, window)
+                   department: str, links: dict, person: str, pings: str, window=None, quantities=None):
+    text, warnings = gov_report.build(logs_dir, prices_path, number, department, links, person, pings, window, quantities)
     return text, _save(text, reports_dir, "Gov_Week_Report"), warnings

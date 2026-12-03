@@ -3,7 +3,8 @@
 * неделя закрывается в субботу в 20:00 МСК; записи вне выбранной недели в отчёт не идут;
 * дежурства — только в холлах ELSH / Sandy Shores / Paleto Bay (не ПМП), каждое отдельно,
   только полные часы; минуты не округляются и между дежурствами не суммируются;
-* набор = пара гос. волн; трудоустройство — одна выплата на кандидата (по статику);
+* набор = пара гос. волн; трудоустройство — одна выплата на кандидата (по статику, если указан);
+* количества берутся из журналов, но их можно задать вручную; меньше минимума — отчёта нет;
 * ставки и лимиты — в gov_prices.json (правятся через «Баллы GOV» в меню).
 Всё, что стоит перепроверить перед отправкой, возвращается списком замечаний, а не в тексте."""
 import csv
@@ -33,15 +34,26 @@ HAD_PAYMENTS = {
     "Проверка отчётности (брифинги, взыскания)": ("had_review", "Проверка отчётности", 5000),
 }
 
-# поля ссылок в окне отчёта; пустое поле — берётся общая ссылка
-LINK_FIELDS = [
-    ("duty", "Дежурства"), ("recruit", "Наборы"), ("hire", "Трудоустройство"),
-    ("training", "Инструктажи и экзамены"), ("reports", "Отчёты IN"),
+# строки окна отчёта: (ключ, подпись, раздел). Количество и ссылку можно задать вручную.
+FIELDS = [
+    ("duty", "Дежурства в холле, часов", None),
+    ("recruit", "Наборы (пара гос. волн)", "di"),
+    ("hire", "Трудоустроено человек", "di"),
+    ("training", "Инструктажи, лекции, экзамены", "di"),
+    ("reports", "Отчёты на повышение IN", "di"),
+    ("had_check", "Проверки состава на выезде", "had"),
+    ("had_radio", "Переклички/брифинги (от 5 запросов)", "had"),
+    ("had_duty", "Адм. дежурство в больнице, часов", "had"),
+    ("had_review", "Проверки отчётности", "had"),
 ]
-HAD_LINK_FIELDS = [
-    ("had_check", "HAD: проверка состава"), ("had_radio", "HAD: переклички"),
-    ("had_duty", "HAD: адм. дежурство"), ("had_review", "HAD: отчётность"),
-]
+
+
+class BelowMinimum(ValueError):
+    pass
+
+
+def below_minimum_message(total, minimum) -> str:
+    return f"Минимальная норма в {money(minimum)} не достигнута (набрано {money(total)})"
 
 
 def money(value) -> str:
@@ -63,20 +75,14 @@ def _in_week(moment, window):
     return window is None or window[0] <= moment < window[1]
 
 
-def calculate(logs_dir: Path, prices_path: Path, window=None):
-    """Возвращает (работы, сумма до лимитов, итог, замечания). Работа — словарь
-    {key, title, money, details}."""
-    prices = json.loads(Path(prices_path).read_text(encoding="utf-8"))["gov"]
-    di, limits = prices["di"], prices["limits"]
+def _count_logs(logs_dir: Path, window):
+    """Что набралось по журналам за неделю: (количества по ключам, строки дежурств, замечания)."""
     window = _naive_window(window)
-    warnings, items, outside = [], [], 0
-
-    def add(key, title, amount, details=()):
-        items.append({"key": key, "title": title, "money": amount, "details": list(details)})
+    warnings, outside = [], 0
+    qty = {key: 0 for key, _, _ in FIELDS}
 
     # --- дежурства ---
-    duty_rate = prices["common"]["Активное дежурство (час)"]
-    duty_details, duty_hours = [], 0
+    duty_details = []
     for row in _rows(logs_dir / "duty_log_week.csv"):
         try:
             if row[1] != "ПМ" or row[2] not in LOCATION_SHORT:
@@ -96,10 +102,8 @@ def calculate(logs_dir: Path, prices_path: Path, window=None):
         if h <= 0:
             warnings.append(f"Дежурство {label} ({row[4]}) короче часа — в выплату не вошло")
             continue
-        duty_hours += h
+        qty["duty"] += h
         duty_details.append(f"{label} — {h} ч.")
-    if duty_hours:
-        add("duty", f"Активное дежурство в холле ({duty_hours} ч.)", duty_hours * duty_rate, duty_details)
 
     # --- DI ---
     counts, candidates, anonymous = defaultdict(int), set(), 0
@@ -121,27 +125,14 @@ def calculate(logs_dir: Path, prices_path: Path, window=None):
                 candidates.add(candidate)
             else:
                 anonymous += 1
-
-    packs = counts[WAVE_EVENT] // 2
-    if packs:
-        add("recruit", f"Проведение набора ({packs * 2} гос. волны)", packs * di["Проведение набора"])
+    qty["recruit"] = counts[WAVE_EVENT] // 2
     if counts[WAVE_EVENT] % 2:
-        warnings.append("Осталась одна гос. волна без пары — в набор не вошла")
-    hired = len(candidates) + anonymous
-    if hired:
-        add("hire", f"Трудоустройство сотрудника в отдел ({hired} чел.)",
-            hired * di["Трудоустройство сотрудника"])
-    if anonymous:
-        warnings.append(f"Трудоустройство без статика кандидата: {anonymous} — проверьте, нет ли повторов")
-    for key, title, events, price in (
-            ("training", "Проведение инструктажей, лекций и экзаменов", TRAINING_EVENTS, "Инструктажи и экзамены"),
-            ("reports", "Рассмотрение отчётов на повышение от интернов", REPORT_EVENTS, "Отчёты на повышение IN")):
-        count = sum(counts[e] for e in events)
-        if count:
-            add(key, f"{title} ({count})", count * di[price])
+        warnings.append("В журнале DI осталась одна гос. волна без пары")
+    qty["hire"] = len(candidates) + anonymous
+    qty["training"] = sum(counts[e] for e in TRAINING_EVENTS)
+    qty["reports"] = sum(counts[e] for e in REPORT_EVENTS)
 
     # --- HAD ---
-    had = defaultdict(int)
     for row in _rows(logs_dir / "had_log_week.csv"):
         try:
             moment = datetime.strptime(row[0], DATE_FORMAT)
@@ -154,28 +145,70 @@ def calculate(logs_dir: Path, prices_path: Path, window=None):
         if not _in_week(moment, window):
             outside += 1
             continue
-        had[event] += amount if event == HAD_ADMIN_DUTY else 1
-    for event, (key, price_key, default) in HAD_PAYMENTS.items():
-        if had[event]:
-            unit = " ч." if event == HAD_ADMIN_DUTY else ""
-            add(key, f"{event} ({had[event]}{unit})", had[event] * prices.get("had", {}).get(price_key, default))
+        qty[HAD_PAYMENTS[event][0]] += amount if event == HAD_ADMIN_DUTY else 1
 
     if outside:
         warnings.append(f"Записей из другой недели пропущено: {outside}")
+    return qty, duty_details, warnings
+
+
+def auto_quantities(logs_dir: Path, window=None) -> dict:
+    return _count_logs(logs_dir, window)[0]
+
+
+def load_prices(prices_path: Path) -> dict:
+    return json.loads(Path(prices_path).read_text(encoding="utf-8"))["gov"]
+
+
+def make_items(prices: dict, qty: dict, duty_details=()):
+    """Строки отчёта по количествам. Работа — словарь {key, title, money, details}."""
+    di, had = prices["di"], prices.get("had", {})
+    table = {
+        "duty": ("Активное дежурство в холле ({n} ч.)", prices["common"]["Активное дежурство (час)"]),
+        "recruit": ("Проведение набора ({waves} гос. волны)", di["Проведение набора"]),
+        "hire": ("Трудоустройство сотрудника в отдел ({n} чел.)", di["Трудоустройство сотрудника"]),
+        "training": ("Проведение инструктажей, лекций и экзаменов ({n})", di["Инструктажи и экзамены"]),
+        "reports": ("Рассмотрение отчётов на повышение от интернов ({n})", di["Отчёты на повышение IN"]),
+    }
+    for event, (key, price_key, default) in HAD_PAYMENTS.items():
+        unit = " ч." if event == HAD_ADMIN_DUTY else ""
+        table[key] = (event + " ({n}" + unit + ")", had.get(price_key, default))
+    items = []
+    for key, _, _ in FIELDS:
+        n = qty.get(key, 0)
+        if n > 0:
+            title, rate = table[key]
+            items.append({"key": key, "title": title.format(n=n, waves=n * 2), "money": n * rate,
+                          "details": list(duty_details) if key == "duty" else []})
+    return items
+
+
+def calculate(logs_dir: Path, prices_path: Path, window=None, quantities=None):
+    """Возвращает (работы, сумма, итог с учётом максимума, замечания). quantities — количества,
+    заданные вручную; без них всё берётся из журналов."""
+    prices = load_prices(prices_path)
+    auto, details, warnings = _count_logs(logs_dir, window)
+    qty = auto if quantities is None else quantities
+    if qty.get("duty", 0) != auto["duty"]:
+        details = []  # часы поправлены вручную — список смен из журнала уже не совпадает
+        warnings.append(f"Часы дежурств указаны вручную: {qty.get('duty', 0)} (по журналу {auto['duty']})")
+    items = make_items(prices, qty, details)
     total = sum(item["money"] for item in items)
-    final = min(max(total, limits["min"]), limits["max"])
-    if total < limits["min"]:
-        warnings.append(f"Сумма работ {money(total)} меньше минимальной: в отчёте указан минимум "
-                        f"{money(final)}. Проверьте, стоит ли подавать")
-    elif total > limits["max"]:
+    maximum = prices["limits"]["max"]
+    final = min(total, maximum)
+    if total > maximum:
         warnings.append(f"Сумма работ {money(total)} больше максимальной: указано {money(final)}")
     return items, total, final, warnings
 
 
 def build(logs_dir: Path, prices_path: Path, number: str, department: str, links: dict,
-          person: str = DEFAULT_PERSON, pings: str = DEFAULT_PINGS, window=None):
-    """links — {"default": общая ссылка, ключ работы: своя ссылка}. Возвращает (текст, замечания)."""
-    items, _, final, warnings = calculate(logs_dir, prices_path, window)
+          person: str = DEFAULT_PERSON, pings: str = DEFAULT_PINGS, window=None, quantities=None):
+    """links — {"default": общая ссылка, ключ работы: своя ссылка}. Возвращает (текст, замечания).
+    Если сумма меньше минимальной, отчёт не формируется (BelowMinimum)."""
+    items, total, final, warnings = calculate(logs_dir, prices_path, window, quantities)
+    minimum = load_prices(prices_path)["limits"]["min"]
+    if total < minimum:
+        raise BelowMinimum(below_minimum_message(total, minimum))
     person = re.sub(r"^(<@!?[^>]*>)\s*(?!\|)(?=\S)", r"\1 | ", person.strip())
     lines = [f"1. № {number}", f"2. {person}", f"3. Отдел: {department}", "4. Проделанная работа:"]
     for item in items:
