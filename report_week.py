@@ -9,6 +9,8 @@ DUTY_ORDER = ["ELSH", "Sandy Shores", "Paleto Bay", "ПМП"]
 PMP_PILL = "Выдача таблетки на выезде ПМП"
 PMP_VACCINE = "Вакцинация на выезде ПМП"
 PMP_CANCEL = "Отмена ПМП"
+# считаются в разделах «Таблетки» и «Вакцинация», в вызовы второй раз не идут
+NOT_CALLS = (PMP_PILL, PMP_VACCINE)
 
 
 def _bp(points, template=" ({} б.)"):
@@ -98,6 +100,8 @@ def _screen_section(title, rows):
 def _calls_section(stats, prices):
     day = night = cancelled = day_p = night_p = cancel_p = 0
     for code, times in stats.get("ПМП", {}).items():
+        if code in NOT_CALLS:
+            continue
         d, n = times.get("day", 0), times.get("night", 0)
         price = prices["ПМП"][code]
         if code == PMP_CANCEL:

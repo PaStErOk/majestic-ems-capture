@@ -52,7 +52,7 @@ def _screens(stats, prices):
 def _others(entries, prices):
     lines, total_points = [], 0
     for entry in entries:
-        points = prices["прочее"].get(entry.event, 0)
+        points = entry.points if entry.points is not None else prices["прочее"].get(entry.event, 0)
         total_points += points
         lines.append((f"{entry.event} {{{points} баллов}}" if points else entry.event)
                      + (f" — {entry.link}" if entry.link else ""))

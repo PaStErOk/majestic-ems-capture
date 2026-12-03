@@ -22,5 +22,8 @@ Num 2 — планшет, Num 3 — режим, Num 9 — оверлей.
 - `report_week.py`, `report_rank.py`, `gov_report.py` — сами отчёты; `reports.py` — шапка и сохранение.
 - Правила дежурств: `duty_rules.py` (неделя и ранг), `gov_report.py` (GOV).
 
+## Планы
+См. `TODO.md`.
+
 ## Git
 В репозитории только код и настройки; скрины, логи и отчёты перечислены в `.gitignore`.
