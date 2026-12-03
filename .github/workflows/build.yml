@@ -3,10 +3,15 @@ name: Сборка exe
 on:
   workflow_dispatch:
   push:
-    tags: ["v*"]
+    branches: [main, dev]
+    paths-ignore: ["README.md", "TODO.md"]
 
 permissions:
-  contents: read
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -14,6 +19,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: "3.9"
@@ -25,7 +32,22 @@ jobs:
           $p = Start-Process dist\MajesticCapture.exe -ArgumentList "--selftest" -Wait -PassThru
           Get-Content dist\selftest.log -Encoding utf8
           exit $p.ExitCode
-      - uses: actions/upload-artifact@v4
-        with:
-          name: MajesticCapture
-          path: dist/MajesticCapture.exe
+      - name: Описание релиза
+        id: release
+        shell: bash
+        run: python release.py "$GITHUB_REF_NAME" "$GITHUB_RUN_NUMBER"
+      - name: Релиз на GitHub
+        if: github.ref_name == 'main' || github.ref_name == 'dev'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.release.outputs.tag }}
+          TITLE: ${{ steps.release.outputs.title }}
+          PRERELEASE: ${{ steps.release.outputs.prerelease }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "::warning::Релиз $TAG уже есть. Чтобы выпустить новый, увеличьте VERSION в version.py"
+            exit 0
+          fi
+          gh release create "$TAG" dist/MajesticCapture.exe --target "$GITHUB_SHA" \
+            --title "$TITLE" --notes-file notes.md --prerelease="$PRERELEASE"

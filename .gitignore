@@ -18,5 +18,6 @@ GOV скрины/
 GOV отчёты/
 Документы из архива/
 *.spec
+notes.md
 build/
 dist/
