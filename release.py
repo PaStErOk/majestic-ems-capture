@@ -11,6 +11,15 @@ from version import VERSION
 ROOT = Path(__file__).resolve().parent
 
 
+# добавляется в описание каждого релиза
+REQUIREMENTS = """### Для работы требуется русский OCR в Windows
+Ставится один раз. PowerShell от имени администратора:
+```
+Add-WindowsCapability -Online -Name "Language.OCR~~~ru-RU~0.0.1.0"
+```
+После установки перезапустите программу."""
+
+
 def section(changelog: str, version: str) -> str:
     m = re.search(rf"^## {re.escape(version)}[^\S\n]*[^\n]*\n(.*?)(?=^## |\Z)", changelog, re.M | re.S)
     if not m or not m.group(1).strip():
@@ -36,6 +45,7 @@ def prepare(branch: str, run_number: str):
     tag = f"v{VERSION}-dev.{run_number}" if test else f"v{VERSION}"
     title = f"{VERSION} — проверочная сборка {run_number}" if test else f"Версия {VERSION}"
     notes = section((ROOT / "CHANGELOG.md").read_text(encoding="utf-8"), VERSION)
+    notes += "\n\n" + REQUIREMENTS
     if test:
         notes = "⚠️ Сборка из ветки dev, ещё не проверена.\n\n" + notes
     listed = commits()
