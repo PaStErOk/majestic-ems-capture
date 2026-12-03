@@ -3,10 +3,11 @@
 подписанное полным путём (Раздел > Подраздел > ... > ключ). Сохраняет обратно с той же
 вложенностью, не трогая структуру файла.
 """
-import json
 import tkinter as tk
 from pathlib import Path
 from tkinter import messagebox, ttk
+
+import jsonio
 
 
 def _collect_leaves(data, path=()):
@@ -23,14 +24,26 @@ def _collect_leaves(data, path=()):
 def _set_by_path(data, path, value):
     node = data
     for key in path[:-1]:
-        node = node[key]
+        node = node.setdefault(key, {})
     node[path[-1]] = value
+
+
+def apply_changes(json_path: Path, old_values: dict, new_values: dict) -> list:
+    """Перечитывает файл и меняет только исправленные значения: пока редактор открыт, программа
+    могла дописать в него новое (например, название MEM-мероприятия). Возвращает список правок."""
+    changed = {path: v for path, v in new_values.items() if old_values.get(path) != v}
+    if not changed:
+        return []
+    data = jsonio.read_json(json_path)
+    for path, value in changed.items():
+        _set_by_path(data, path, value)
+    jsonio.write_json(json_path, data)
+    return [f"{' > '.join(p)}: {old_values.get(p)} -> {v}" for p, v in changed.items()]
 
 
 def open_price_editor(parent, json_path: Path, title: str, on_saved=None):
     try:
-        with open(json_path, "r", encoding="utf-8") as f:
-            data = json.load(f)
+        data = jsonio.read_json(json_path)
     except Exception as e:
         messagebox.showerror("Ошибка", f"Не удалось открыть {json_path}:\n{e}")
         return
@@ -78,25 +91,17 @@ def open_price_editor(parent, json_path: Path, title: str, on_saved=None):
     old_values = dict(leaves)
 
     def save():
-        changes = []
         new_values = {}
         try:
             for path, var in entries.items():
-                raw = var.get().strip().replace(",", ".")
-                num = float(raw)
-                if num.is_integer():
-                    num = int(num)
-                new_values[path] = num
-                if old_values.get(path) != num:
-                    changes.append(f"{' > '.join(path)}: {old_values.get(path)} -> {num}")
-                _set_by_path(data, path, num)
+                num = float(var.get().strip().replace(",", "."))
+                new_values[path] = int(num) if num.is_integer() else num
         except ValueError as e:
             status_var.set(f"⚠️ Некорректное число: {e}")
             return
 
         try:
-            with open(json_path, "w", encoding="utf-8") as f:
-                json.dump(data, f, ensure_ascii=False, indent=2)
+            changes = apply_changes(json_path, old_values, new_values)
         except Exception as e:
             status_var.set(f"⚠️ Не удалось сохранить: {e}")
             return

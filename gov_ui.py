@@ -4,7 +4,7 @@ import os
 import re
 import threading
 import tkinter as tk
-from datetime import datetime, timedelta
+from datetime import datetime
 from tkinter import ttk
 
 import actionlog
@@ -41,12 +41,7 @@ def _load_json(path):
         return {}
 
 
-def default_close_date(now=None):
-    """Дата закрытия недели по умолчанию. В первые сутки после субботних 20:00 отчёт обычно
-    подают за только что закрытую неделю."""
-    start, end = sorting.week_window(now)
-    moment = now or datetime.now(start.tzinfo)
-    return (start if moment - start < timedelta(days=1) else end).date()
+default_close_date = sorting.default_close_date
 
 
 def ask_gov_params(panel, on_ok, person="", pings=""):
@@ -97,6 +92,7 @@ def ask_gov_params(panel, on_ok, person="", pings=""):
         link_entries[key].grid(row=i, column=2, sticky="w")
 
     screens_text = tk.StringVar()
+    hint_text = tk.StringVar()
     error = tk.StringVar()
     loaded = {"window": window, "folder": None}
 
@@ -162,8 +158,15 @@ def ask_gov_params(panel, on_ok, person="", pings=""):
         loaded["window"] = chosen
         found = gov_report.auto_quantities(panel.logs_dir, chosen)
         shots = len(gov_collect.wave_shots(cfg, unsorted_dir, chosen))
-        if "recruit" in quantities:  # волны могли только заскринить, без записи в журнал DI
-            found["recruit"] = max(found["recruit"], shots // 2)
+        hint = ""
+        if "recruit" in quantities:
+            waves = gov_report.logged_waves(panel.logs_dir, chosen)
+            if not waves and shots >= 2:  # волны только заскринены, без записи в журнал DI
+                found["recruit"] = shots // 2
+                hint = f"Наборы подставлены по скринам волн ({shots}) — проверь, нет ли пересъёмок"
+            elif shots and shots != waves:
+                hint = f"Гос. волн в журнале DI: {waves}, скринов: {shots}. Наборы взяты из журнала"
+        hint_text.set(hint)
         for key, var in quantities.items():
             var.set(str(found[key]))
         error.set("")
@@ -177,6 +180,8 @@ def ask_gov_params(panel, on_ok, person="", pings=""):
 
     tk.Label(popup, textvariable=total_text, font=("Segoe UI", 9, "bold")).grid(
         row=7, column=0, columnspan=2, padx=12, pady=(6, 0))
+    tk.Label(popup, textvariable=hint_text, wraplength=480, fg="#a05000").grid(
+        row=12, column=0, columnspan=2, padx=12, pady=(0, 4))
     tk.Label(popup, textvariable=screens_text, wraplength=480, fg="#204060").grid(
         row=8, column=0, columnspan=2, padx=12, pady=(4, 0))
     tools = tk.Frame(popup)
@@ -290,23 +295,44 @@ def show_awards_popup(panel):
     result = tk.StringVar(value=f"Сначала соберите {options['min_pmp']} скринов ПМП, загрузите их и вставьте ссылку.")
     tk.Label(popup, textvariable=result, wraplength=440, justify="left").grid(row=8, column=0, columnspan=2, padx=12, pady=(0, 8))
 
+    busy = {"on": False}
+
     def collect():
         value = number.get().strip()
         if not value.isdigit():
             result.set("⚠️ Номер запроса — число")
             return
-        try:
-            folder, count, tablet = awards.collect(
-                cfg, root / cfg.get("unsorted_dir", "Не обработанные скрины"), root / "Награды",
-                panel.logs_dir / "awards_used.json", kind.get(), value)
-        except Exception as e:
-            result.set(f"⚠️ {e}")
+        if busy["on"]:
             return
-        actionlog.log_action(panel.logs_dir, "Награда: скрины собраны", "ok", folder.name)
-        result.set(f"✅ Скопировано {count} скринов в «Награды/{folder.name}»"
-                   + ("" if tablet else "\n⚠️ Скрина планшета нет — сделайте его (Num 2)"))
-        if hasattr(os, "startfile"):
-            os.startfile(folder)
+        busy["on"] = True
+        chosen_kind = kind.get()
+        result.set("Собираю скрины…")
+
+        def work():  # сжатие двух десятков PNG занимает секунды — не в потоке окна
+            try:
+                done, error = awards.collect(
+                    cfg, root / cfg.get("unsorted_dir", "Не обработанные скрины"), root / "Награды",
+                    panel.logs_dir / "awards_used.json", chosen_kind, value), None
+            except Exception as e:
+                done, error = None, str(e)
+
+            def show():
+                busy["on"] = False
+                if done:
+                    folder, count, tablet = done
+                    actionlog.log_action(panel.logs_dir, "Награда: скрины собраны", "ok", folder.name)
+                    message = f"✅ Скопировано {count} скринов в «Награды/{folder.name}»" + (
+                        "" if tablet else "\n⚠️ Скрина планшета нет — сделайте его (Num 2)")
+                    if hasattr(os, "startfile"):
+                        os.startfile(folder)
+                else:
+                    message = f"⚠️ {error}"
+                if popup.winfo_exists():
+                    result.set(message)
+
+            panel.post(show)
+
+        threading.Thread(target=work, daemon=True).start()
 
     def make_text():
         user_ids = re.findall(r"\d{5,}", user.get())

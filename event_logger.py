@@ -1,10 +1,10 @@
 import csv
-import json
 import zoneinfo
 from datetime import datetime
 from pathlib import Path
 
 import gov_report
+import jsonio
 
 MSK = zoneinfo.ZoneInfo("Europe/Moscow")
 
@@ -125,8 +125,16 @@ def log_others(logs_dir: Path, dt_str: str, event: str, link: str, points=None, 
 
 
 def _load_prices(prices_path: Path) -> dict:
-    with open(prices_path, "r", encoding="utf-8") as f:
-        return json.load(f)
+    return jsonio.read_json(prices_path)
+
+
+def instructor_points(prices_path: Path, event: str) -> int:
+    """Баллы события инструктора из прайса (его правят в редакторе), иначе значение по умолчанию."""
+    default = INSTRUCTOR_EVENTS.get(event, 0)
+    try:
+        return _load_prices(prices_path).get("инструктор", {}).get(event, default)
+    except Exception:
+        return default
 
 
 def list_mem_names(prices_path: Path) -> list:
@@ -148,8 +156,7 @@ def _register_mem_name(prices_path: Path, name: str):
     if name in names:
         return
     names[name] = mem.get(MEM_INTERNAL, MEM_EVENTS[MEM_INTERNAL])
-    with open(prices_path, "w", encoding="utf-8") as f:
-        json.dump(prices, f, ensure_ascii=False, indent=2)
+    jsonio.write_json(prices_path, prices)
 
 
 def log_mem(logs_dir: Path, dt_str: str, event: str, link: str, name: str = "",

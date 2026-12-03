@@ -146,7 +146,7 @@ def _di_section(entries, prices):
     for event, records in _group(entries, lambda e: e.event).items():
         group_lines, group_points = [], 0
         for record in records:
-            unit = record.points if record.points is not None else prices.get("DI", {}).get(event, 0)
+            unit = prices.get("DI", {}).get(event, record.points or 0)  # цена из редактора главнее
             total = unit * record.qty
             group_points += total
             if total:
@@ -183,8 +183,9 @@ def _mem_section(entries, prices):
     return lines, section
 
 
-def build(root: Path, departments=None):
-    """departments — список из pm/di/vvk/mem, None = все. Возвращает (текст, предупреждения)."""
+def build(root: Path, departments=None, window=None):
+    """departments — список из pm/di/vvk/mem, None = все. window — (начало, конец) недели по МСК:
+    записи журналов вне её в отчёт не идут. Возвращает (текст, предупреждения)."""
     chosen = set(DEPARTMENTS if departments is None else departments)
     warnings = []
     prices = data.load_prices(root)
@@ -192,7 +193,7 @@ def build(root: Path, departments=None):
     def log(kind, department=None):
         if department and department not in chosen:
             return []
-        return data.load_log(root, kind, "_week", warnings)
+        return data.load_log(root, kind, "_week", warnings, window)
 
     stats = data.count_screens(root, "Недельник") if "pm" in chosen else {}
 

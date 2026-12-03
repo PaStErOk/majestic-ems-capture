@@ -3,13 +3,14 @@ import csv
 import json
 import os
 from collections import defaultdict
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import NamedTuple, Optional
 
 from duty_rules import split_duty_by_shifts
 
 DATE_FORMAT = "%Y-%m-%d %H:%M:%S"
+IMAGE_EXT = (".jpg", ".jpeg", ".png")
 
 
 class Duty(NamedTuple):
@@ -40,7 +41,7 @@ def data_dir(root: Path) -> Path:
 
 
 def load_prices(root: Path) -> dict:
-    return json.loads((data_dir(root) / "prices.json").read_text(encoding="utf-8"))
+    return json.loads((data_dir(root) / "prices.json").read_text(encoding="utf-8-sig"))
 
 
 def _int_or_none(text: str):
@@ -77,28 +78,46 @@ PARSERS = {"duty": _parse_duty, "others": _parse_event, "instructor": _parse_eve
            "di": _parse_di, "mem": _parse_mem}
 
 
-def load_log(root: Path, kind: str, suffix: str, warnings: list) -> list:
+def row_moment(kind: str, row) -> datetime:
+    """Когда сделана работа из строки журнала (МСК). Дежурство записывается по окончании,
+    а относится к неделе по началу — как скрины и GOV-отчёт."""
+    moment = datetime.strptime(row[0], DATE_FORMAT)
+    if kind == "duty":
+        h, m = map(int, row[4].split(":"))
+        moment -= timedelta(hours=h, minutes=m)
+    return moment
+
+
+def load_log(root: Path, kind: str, suffix: str, warnings: list, window=None) -> list:
     """Читает Logs/<kind>_log<suffix>.csv. Нечитаемые строки не молча пропадают, а попадают
     в warnings."""
     path = root / "Logs" / f"{kind}_log{suffix}.csv"
     if not path.exists():
         return []
-    with open(path, "r", encoding="utf-8") as f:
+    with open(path, "r", encoding="utf-8-sig") as f:
         rows = list(csv.reader(f, delimiter=";"))[1:]
-    entries = []
+    if window is not None:
+        window = tuple(moment.replace(tzinfo=None) for moment in window)
+    entries, outside = [], 0
     for number, row in enumerate(rows, start=2):
         if not row:
             continue
         try:
-            entries.append(PARSERS[kind](row))
+            entry = PARSERS[kind](row)
+            if window is not None and not window[0] <= row_moment(kind, row) < window[1]:
+                outside += 1
+                continue
+            entries.append(entry)
         except (ValueError, IndexError):
             warnings.append(f"{path.name}, строка {number} не прочитана: {';'.join(row)}")
+    if outside:
+        warnings.append(f"{path.name}: записей другой недели пропущено — {outside}")
     return entries
 
 
 def count_screens(root: Path, folder: str) -> dict:
     """{тип: {код: {"day"/"night": шт}}} по отсортированным скринам в папке folder."""
-    with open(data_dir(root) / "mapping.csv", "r", encoding="utf-8") as f:
+    with open(data_dir(root) / "mapping.csv", "r", encoding="utf-8-sig") as f:
         mapping = {r["name"].strip(): (r["type"].strip(), r["code"].strip()) for r in csv.DictReader(f)}
     base = root / folder
     stats = defaultdict(lambda: defaultdict(lambda: defaultdict(int)))
@@ -108,9 +127,11 @@ def count_screens(root: Path, folder: str) -> dict:
             continue
         category, code = mapping[parts[0]]
         shift = "night" if parts[1].lower() == "ночь" else "day"
-        for name in files:
-            if name.lower().endswith(".jpg"):
-                stats[category][code][shift] += 1
+        # один скрин может лежать и в PNG, и в JPG — считаем по имени без расширения
+        shots = {os.path.splitext(name)[0] for name in files
+                 if name.lower().endswith(IMAGE_EXT) and not name.lower().endswith(".tmp.png")}
+        if shots:
+            stats[category][code][shift] += len(shots)
     return stats
 
 

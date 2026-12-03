@@ -43,9 +43,10 @@ def _save(text: str, reports_dir: Path, prefix: str) -> Path:
     return path
 
 
-def run_week_report(root: Path, reports_dir: Path, departments=None, profile=None, identity=""):
+def run_week_report(root: Path, reports_dir: Path, departments=None, profile=None, identity="",
+                    window=None):
     """departments — список из pm/di/vvk/mem; None = все. Пустой список — только «Прочее»."""
-    body, warnings = report_week.build(root, departments)
+    body, warnings = report_week.build(root, departments, window)
     text = _wrap_report(body, profile, identity)
     return text, _save(text, reports_dir, "Week_Report"), warnings
 

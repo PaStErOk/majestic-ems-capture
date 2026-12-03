@@ -8,6 +8,7 @@ from pathlib import Path
 import keyboard
 
 import game_window
+import jsonio
 
 MSK = zoneinfo.ZoneInfo("Europe/Moscow")
 
@@ -118,8 +119,7 @@ def _load_state(logs_dir: Path):
 
 
 def _save_state(logs_dir: Path, state: dict):
-    with open(_state_path(logs_dir), "w", encoding="utf-8") as f:
-        json.dump(state, f, ensure_ascii=False)
+    jsonio.write_json(_state_path(logs_dir), state, indent=None)
 
 
 def _clear_state(logs_dir: Path):

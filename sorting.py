@@ -15,14 +15,14 @@ from PIL import Image
 
 
 def load_config(config_path: Path):
-    with open(config_path, "r", encoding="utf-8") as f:
+    with open(config_path, "r", encoding="utf-8-sig") as f:
         return json.load(f)
 
 
 def load_mapping(csv_path: Path):
     mapping = {}
     if csv_path.exists():
-        with open(csv_path, "r", encoding="utf-8") as f:
+        with open(csv_path, "r", encoding="utf-8-sig") as f:
             reader = csv.DictReader(f)
             for row in reader:
                 mapping[row["code"]] = row["name"]
@@ -57,6 +57,14 @@ def window_for_close(close_date):
     close_date = close_date + timedelta(days=(5 - close_date.weekday()) % 7)
     end = datetime(close_date.year, close_date.month, close_date.day, 20, 0, tzinfo=_MSK)
     return end - timedelta(days=7), end
+
+
+def default_close_date(now=None):
+    """Дата закрытия недели, которую обычно имеют в виду: в первые сутки после субботних 20:00 —
+    только что закрытая неделя, иначе текущая."""
+    start, end = week_window(now)
+    moment = now or datetime.now(_MSK)
+    return (start if moment - start < timedelta(days=1) else end).date()
 
 
 def _shot_time(path: Path) -> datetime:

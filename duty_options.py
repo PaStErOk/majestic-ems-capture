@@ -10,7 +10,7 @@ def load(logs_dir: Path, cfg: dict) -> dict:
         "open_phone": bool(cfg.get("duty_open_phone", True)),
     }
     try:
-        saved = json.loads((logs_dir / "duty_options.json").read_text(encoding="utf-8"))
+        saved = json.loads((logs_dir / "duty_options.json").read_text(encoding="utf-8-sig"))
         options.update({k: bool(v) for k, v in saved.items() if k in options})
     except Exception:
         pass

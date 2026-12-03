@@ -63,7 +63,7 @@ def money(value) -> str:
 def _rows(path: Path):
     if not path.exists():
         return []
-    with open(path, "r", encoding="utf-8") as f:
+    with open(path, "r", encoding="utf-8-sig") as f:
         return [row for row in list(csv.reader(f, delimiter=";"))[1:] if row]
 
 
@@ -152,12 +152,27 @@ def _count_logs(logs_dir: Path, window):
     return qty, duty_details, warnings
 
 
+def logged_waves(logs_dir: Path, window=None) -> int:
+    """Сколько гос. волн записано в журнале DI за неделю."""
+    window = _naive_window(window)
+    total = 0
+    for row in _rows(logs_dir / "di_log_week.csv"):
+        try:
+            if row[1] != WAVE_EVENT or not _in_week(datetime.strptime(row[0], DATE_FORMAT), window):
+                continue
+        except (ValueError, IndexError):
+            continue
+        parts = row[3].split(",") if len(row) > 3 else []
+        total += int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else 1
+    return total
+
+
 def auto_quantities(logs_dir: Path, window=None) -> dict:
     return _count_logs(logs_dir, window)[0]
 
 
 def load_prices(prices_path: Path) -> dict:
-    return json.loads(Path(prices_path).read_text(encoding="utf-8"))["gov"]
+    return json.loads(Path(prices_path).read_text(encoding="utf-8-sig"))["gov"]
 
 
 def make_items(prices: dict, qty: dict, duty_details=()):

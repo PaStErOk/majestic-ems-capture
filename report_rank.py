@@ -62,7 +62,7 @@ def _others(entries, prices):
 def _di(entries, prices):
     lines, total_points = [], 0
     for e in entries:
-        unit = e.points if e.points is not None else prices.get("DI", {}).get(e.event, 0)
+        unit = prices.get("DI", {}).get(e.event, e.points or 0)  # цена из редактора главнее
         points = unit * e.qty
         total_points += points
         link_part = f" — {e.link}" if e.link else ""

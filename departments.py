@@ -26,7 +26,7 @@ def gov_sections(enabled) -> set:
 
 def load(logs_dir: Path) -> set:
     try:
-        saved = json.loads((logs_dir / "departments.json").read_text(encoding="utf-8"))
+        saved = json.loads((logs_dir / "departments.json").read_text(encoding="utf-8-sig"))
         return {key for key in saved if key in DEPARTMENT_MODES}
     except Exception:
         return set()

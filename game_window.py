@@ -81,5 +81,8 @@ def focus_window(hwnd) -> bool:
         win32gui.SetForegroundWindow(hwnd)
     except Exception:
         return False
-    time.sleep(0.05)
-    return win32gui.GetForegroundWindow() == hwnd
+    for _ in range(10):  # под нагрузкой смена фокуса занимает дольше
+        time.sleep(0.05)
+        if win32gui.GetForegroundWindow() == hwnd:
+            return True
+    return False

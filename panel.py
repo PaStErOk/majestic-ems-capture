@@ -15,6 +15,7 @@ import duty_options
 import event_logger
 import gov_report
 import gov_ui
+import sorting
 import sound
 import version
 from overlay import Overlay
@@ -402,10 +403,10 @@ class Panel:
         dt_entry.insert(0, event_logger.now_msk_str())
         dt_entry.grid(row=5, column=0, columnspan=2, padx=8, pady=2)
 
-        points_var = tk.StringVar(value=str(event_logger.INSTRUCTOR_EVENTS[events[0]]))
+        points_var = tk.StringVar(value=str(event_logger.instructor_points(self.prices_path, events[0])))
 
         def on_event_change(*_):
-            points_var.set(str(event_logger.INSTRUCTOR_EVENTS[event_var.get()]))
+            points_var.set(str(event_logger.instructor_points(self.prices_path, event_var.get())))
 
         event_var.trace_add("write", on_event_change)
 
@@ -601,11 +602,22 @@ class Panel:
         tk.Label(popup, text="«Прочее» (в т.ч. участие в МП) входит всегда.", fg="#505050").pack(
             padx=12, pady=(6, 2), anchor="w"
         )
+        close_row = tk.Frame(popup)
+        close_row.pack(padx=12, pady=(4, 0), anchor="w")
+        tk.Label(close_row, text="Неделя закрывается (сб, 20:00 МСК):").pack(side="left")
+        close_entry = tk.Entry(close_row, width=12)
+        close_entry.insert(0, sorting.default_close_date().strftime("%d.%m.%Y"))
+        close_entry.pack(side="left", padx=4)
         fields, error_var = self._profile_fields(popup)
 
         def confirm():
             profile = self._read_profile(fields, error_var)
             if profile is None:
+                return
+            try:
+                window = sorting.window_for_close(datetime.strptime(close_entry.get().strip(), "%d.%m.%Y").date())
+            except ValueError:
+                error_var.set("Дата недели: ДД.ММ.ГГГГ")
                 return
             chosen = [key for key, _ in REPORT_DEPARTMENTS if vars_[key].get()]
             try:
@@ -613,7 +625,7 @@ class Panel:
             except Exception:
                 pass
             popup.destroy()
-            on_ok(chosen, profile)
+            on_ok(chosen, profile, window)
 
         btns = tk.Frame(popup)
         btns.pack(pady=10)
@@ -738,12 +750,13 @@ class Panel:
         gov_ui.ask_gov_params(self, on_ok, person, pings)
 
     # ---- неделя для сортировки недельника ----
-    def ask_week_close(self, on_ok, current_window, window_for_close):
+    def ask_week_close(self, on_ok, current_window, window_for_close, title="Сортировка недельника",
+                       note="Скрины вне этой недели в недельник не попадут.", button="Сортировать"):
         """Спрашивает дату закрытия недельника (суббота, 20:00 МСК); неделя считается от неё.
         on_ok((начало, конец)). По умолчанию подставлено закрытие текущей недели."""
-        default_end = current_window()[1]
+        default_end = window_for_close(sorting.default_close_date())[1]
         popup = tk.Toplevel(self.root)
-        popup.title("Сортировка недельника")
+        popup.title(title)
         popup.attributes("-topmost", True)
         popup.geometry("+120+80")
         popup.resizable(False, False)
@@ -771,7 +784,7 @@ class Panel:
                 return
             last = window[1] - timedelta(minutes=1)
             info_var.set(f"Неделя (МСК):\n{window[0]:%d.%m.%Y %H:%M} — {last:%d.%m.%Y %H:%M}\n"
-                         "Скрины вне этой недели в недельник не попадут.")
+                         + note)
 
         def confirm():
             window = compute()
@@ -785,7 +798,7 @@ class Panel:
         refresh()
         btns = tk.Frame(popup)
         btns.pack(pady=10)
-        tk.Button(btns, text="Сортировать", width=14, command=confirm).pack(side="left", padx=4)
+        tk.Button(btns, text=button, width=14, command=confirm).pack(side="left", padx=4)
         tk.Button(btns, text="Отмена", width=10, command=popup.destroy).pack(side="left", padx=4)
         entry.focus_set()
 

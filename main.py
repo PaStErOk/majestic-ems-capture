@@ -28,6 +28,7 @@ import detect
 import duty
 import duty_options
 import gov_report
+import jsonio
 import prices_editor
 import reports
 import review
@@ -42,13 +43,11 @@ duplicate_guard = dedupe.DuplicateGuard()  # окна переопределяю
 
 
 def load_config():
-    with open(SCRIPT_DIR / "config.json", "r", encoding="utf-8") as f:
-        cfg = json.load(f)
+    cfg = jsonio.read_json(SCRIPT_DIR / "config.json")
     # личные значения (имя, статик и т. п.) — в config.local.json, в git он не попадает
     local = SCRIPT_DIR / "config.local.json"
     if local.exists():
-        with open(local, "r", encoding="utf-8-sig") as f:
-            merge_config(cfg, json.load(f))
+        merge_config(cfg, jsonio.read_json(local))
     return cfg
 
 
@@ -142,7 +141,11 @@ def do_capture(cfg, paths, panel):
             do_simple_capture(cfg, paths, panel, panel.current_mode)
             return
         img = grab_game_frame(cfg, panel)
-        text, action, bodycam_ok = detect.analyze(img, cfg)
+        ocr_error = None
+        try:
+            text, action, bodycam_ok = detect.analyze(img, cfg)
+        except Exception as e:  # кадр всё равно сохраняем — повторить момент в игре нельзя
+            text, action, bodycam_ok, ocr_error = "", None, False, e
         category = classify.category_for(action, panel.current_mode)
 
         if category and bodycam_ok:
@@ -154,6 +157,9 @@ def do_capture(cfg, paths, panel):
         else:
             final_category = cfg["review_folder"]
             status = "unrecognized"
+        if ocr_error is not None:
+            status = "ocr_error"
+            actionlog.log_action(paths["logs_dir"], "Распознавание", "error", repr(ocr_error))
 
         if status == "ok" and duplicate_guard.is_duplicate(action, text):
             final_category = cfg["review_folder"]
@@ -176,6 +182,9 @@ def do_capture(cfg, paths, panel):
         elif status == "no_bodycam":
             panel.set_status(f"⚠️ {category}, но НЕТ bodycam!\nСкрин ушёл в '{cfg['review_folder']}'.\n{path.name}{shift_note}")
             sound.play("capture_warn", cfg["sounds"])
+        elif status == "ocr_error":
+            panel.set_status(f"❌ Ошибка OCR: {ocr_error}\nСкрин сохранён в '{cfg['review_folder']}'.\n{path.name}{shift_note}")
+            sound.play("capture_unrecognized", cfg["sounds"])
         else:
             panel.set_status(f"❓ Не распознано (режим {panel.current_mode}).\nСкрин в '{cfg['review_folder']}'.\n{path.name}{shift_note}")
             sound.play("capture_unrecognized", cfg["sounds"])
@@ -275,12 +284,12 @@ def do_duty_stage(cfg, paths, panel, location_code, stage, also_rank):
             shift = False  # активна смена другой локации — не смешиваем скрины
 
         process_name = cfg.get("overlay", {}).get("attach_to_process", "GTA5.exe")
-        duty.focus_game(process_name)
+        focused = duty.focus_game(process_name)
         options = duty_options.load(paths["logs_dir"], cfg)
-        send_chat = options["send_chat"]
+        send_chat = options["send_chat"] and focused
         if send_chat:
             duty.send_faction_message(text)
-        if options["open_phone"]:
+        if options["open_phone"] and focused:
             duty.open_phone()
         else:
             time.sleep(0.4)  # дать окну «Дежурство» закрыться до снимка
@@ -302,6 +311,8 @@ def do_duty_stage(cfg, paths, panel, location_code, stage, also_rank):
             shift_note = "\n⚠️ смена не найдена — скрин не попал в папку смены"
 
         bodycam_note = "" if bodycam_ok else "\n⚠️ НЕТ bodycam — скрин в папке проверки!"
+        if not focused and (options["send_chat"] or options["open_phone"]):
+            bodycam_note += "\n⚠️ игра не получила фокус — клавиши не отправлялись, проверь скрин"
         if location_code != "ПМП" and not options["open_phone"]:
             bodycam_note += "\n⚠️ телефон не открывался — для GOV скрины дежурства нужны с телефоном"
         shown = f"/f {text}" if send_chat else text
@@ -470,7 +481,7 @@ def main():
         "sort_rank": ("Scripts\\Sorting_Rank", "ранг"),
     }
     NATIVE_DELETE_ACTIONS = {
-        "delete_week": lambda root: cleanup.delete_week(root, cfg.get("gov_screens_folder", "GOV скрины")),
+        "delete_week": None,  # нужна дата недели, см. on_menu_launch
         "delete_rank": cleanup.delete_rank,
         "delete_unsorting": cleanup.delete_unsorting,
     }
@@ -505,6 +516,16 @@ def main():
                 "Подтверждение", f"Точно выполнить «{item['label']}»?\nЭто удалит данные."
             ):
                 return
+            if action == "delete_week":
+                panel.ask_week_close(
+                    lambda window: enqueue_long(item["label"], lambda: do_delete(
+                        cfg, paths, panel, lambda root: cleanup.delete_week(
+                            root, window[1], cfg.get("gov_screens_folder", "GOV скрины")), item["label"])),
+                    sorting.week_window, sorting.window_for_close, title="Удалить неделю",
+                    note="Недельник и GOV-скрины до конца этой недели удалятся,\n"
+                         "записи журналов уйдут в Logs/archive. Более новое останется.",
+                    button="Удалить")
+                return
             enqueue_long(item["label"], lambda: do_delete(cfg, paths, panel, NATIVE_DELETE_ACTIONS[action], item["label"]))
         elif action in NATIVE_REPORT_ACTIONS:
             def start_report(departments=None, **extra):
@@ -515,7 +536,8 @@ def main():
 
             if action == "report_week":
                 panel.ask_report_departments(
-                    lambda chosen, profile: start_report(chosen, profile=profile, identity=identity))
+                    lambda chosen, profile, window: start_report(
+                        chosen, profile=profile, identity=identity, window=window))
             elif action == "report_rank":
                 panel.ask_report_profile(
                     lambda profile: start_report(profile=profile, identity=identity), title=item["label"])
@@ -646,6 +668,7 @@ def main():
                     if vk is None:
                         continue
                     if user32.GetAsyncKeyState(vk) & 0x8000:
+                        guard.seen_by_poll(key)
                         if not typing_state["on"] and guard.claim(key, time.time(), from_poll=True):
                             handler()
                     elif guard.is_down(key):
@@ -669,10 +692,7 @@ def main():
                 with open(SCRIPT_DIR / "hotkey_debug.log", "a", encoding="utf-8") as f:
                     f.write(f"{time.strftime('%H:%M:%S')} key={key} scan={event.scan_code} "
                             f"keypad={event.is_keypad} delay={time.time() - event.time:.3f}\n")
-            if typing_state["on"]:
-                return
-            # event.time — момент реального нажатия (событие могло прийти с задержкой)
-            if guard.claim(key, event.time):
+            if guard.hook_down(key, event.time) and not typing_state["on"]:
                 handler()
 
         def on_up(event):

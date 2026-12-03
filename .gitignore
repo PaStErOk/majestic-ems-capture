@@ -20,5 +20,6 @@ GOV отчёты/
 *.spec
 notes.md
 config.local.json
+*.exe
 build/
 dist/

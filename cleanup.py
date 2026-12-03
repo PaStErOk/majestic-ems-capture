@@ -1,6 +1,16 @@
-"""Очистка данных: неделя, ранг, несортированные скрины. Удаление безвозвратное."""
+"""Очистка данных: неделя, ранг, несортированные скрины. Ранг и несортированное удаляются
+безвозвратно; недельные журналы переносятся в Logs/archive."""
+import csv
+import os
+import re
 import shutil
+from datetime import datetime
 from pathlib import Path
+
+import report_data
+
+WEEK_KINDS = ("duty", "others", "instructor", "di", "mem", "had")
+_GOV_WEEK = re.compile(r"^Неделя до (\d{4}-\d\d-\d\d)$")
 
 
 def _delete_file(path: Path):
@@ -16,16 +26,61 @@ def _wipe_and_recreate(path: Path):
     path.mkdir(parents=True, exist_ok=True)
 
 
-def delete_week(root: Path, gov_screens_folder: str = "GOV скрины"):
-    _delete_file(root / "Scripts" / "Sorting" / "sorting_log.txt")
-    for name in ["duty_log_week.csv", "others_log_week.csv", "instructor_log_week.csv", "di_log_week.csv",
-                 "mem_log_week.csv", "had_log_week.csv"]:
-        _delete_file(root / "Logs" / name)
+def _write_rows(path: Path, rows):
+    temp = path.with_name(path.name + ".part")
+    with open(temp, "w", encoding="utf-8", newline="") as f:
+        csv.writer(f, delimiter=";").writerows(rows)
+    os.replace(temp, path)
+
+
+def _read_rows(path: Path):
+    with open(path, "r", encoding="utf-8-sig", newline="") as f:
+        return list(csv.reader(f, delimiter=";"))
+
+
+def _archive_log(logs: Path, kind: str, end: datetime):
+    """Переносит строки раньше конца недели в архив; более новые и нечитаемые остаются."""
+    path = logs / f"{kind}_log_week.csv"
+    if not path.exists():
+        return
+    rows = _read_rows(path)
+    if not rows:
+        return
+    header, old, keep = rows[0], [], []
+    for row in rows[1:]:
+        if not row:
+            continue
+        try:
+            (old if report_data.row_moment(kind, row) < end else keep).append(row)
+        except (ValueError, IndexError):
+            keep.append(row)
+    if not old:
+        return
+    archive = logs / "archive" / f"{end:%Y-%m-%d}" / path.name
+    archive.parent.mkdir(parents=True, exist_ok=True)
+    existing = _read_rows(archive) if archive.exists() else []
+    _write_rows(archive, (existing or [header]) + old)
+    if keep:
+        _write_rows(path, [header] + keep)
+    else:
+        path.unlink()
+
+
+def delete_week(root: Path, window_end: datetime, gov_screens_folder: str = "GOV скрины"):
+    """Закрывает недели до window_end (МСК): чистит «Недельник» и GOV-скрины этих недель,
+    а строки журналов переносит в Logs/archive. Всё более новое не трогает."""
+    end = window_end.replace(tzinfo=None)
+    # сначала папки: если файл занят и удаление сорвётся, журналы останутся на месте
     _wipe_and_recreate(root / "Недельник")
-    # скрины дежурств, разложенные для GOV-отчёта, относятся к той же неделе
     gov_dir = root / gov_screens_folder
     if gov_dir.exists():
-        shutil.rmtree(gov_dir)
+        for folder in gov_dir.iterdir():
+            m = _GOV_WEEK.match(folder.name)
+            if m and folder.is_dir() and m.group(1) <= f"{end:%Y-%m-%d}":
+                shutil.rmtree(folder)
+    _delete_file(root / "Scripts" / "Sorting" / "sorting_log.txt")
+    for kind in WEEK_KINDS:
+        _archive_log(root / "Logs", kind, end)
 
 
 def delete_rank(root: Path):
