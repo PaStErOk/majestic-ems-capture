@@ -16,6 +16,7 @@ import event_logger
 import gov_report
 import gov_ui
 import sound
+import version
 from overlay import Overlay
 
 REPORT_DEPARTMENTS = [
@@ -180,6 +181,8 @@ class Panel:
             variables[key] = tk.BooleanVar(value=key in enabled)
             ttk.Checkbutton(popup, text=label, variable=variables[key], command=changed).pack(
                 anchor="w", padx=16, pady=2)
+        tk.Label(popup, text=version.ABOUT, fg="#505050", justify="left", font=("Segoe UI", 8)).pack(
+            padx=12, pady=(10, 0), anchor="w")
         tk.Button(popup, text="Закрыть", width=12, command=popup.destroy).pack(pady=10)
 
     def _on_mode_pick(self):

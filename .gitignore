@@ -19,5 +19,6 @@ GOV отчёты/
 Документы из архива/
 *.spec
 notes.md
+config.local.json
 build/
 dist/

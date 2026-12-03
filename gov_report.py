@@ -14,7 +14,7 @@ from collections import defaultdict
 from datetime import datetime, timedelta
 from pathlib import Path
 
-DEFAULT_PERSON = "<@ВАШ_DISCORD_ID> Oliver Jagermeister | 50212"
+DEFAULT_PERSON = "<@ВАШ_DISCORD_ID> Имя Фамилия | 00000"
 DEFAULT_PINGS = "<@&1334630929263497306>   <@&1365394692484894831> <@&1214392747725815829>"
 DATE_FORMAT = "%Y-%m-%d %H:%M:%S"
 

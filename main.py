@@ -43,7 +43,22 @@ duplicate_guard = dedupe.DuplicateGuard()  # окна переопределяю
 
 def load_config():
     with open(SCRIPT_DIR / "config.json", "r", encoding="utf-8") as f:
-        return json.load(f)
+        cfg = json.load(f)
+    # личные значения (имя, статик и т. п.) — в config.local.json, в git он не попадает
+    local = SCRIPT_DIR / "config.local.json"
+    if local.exists():
+        with open(local, "r", encoding="utf-8-sig") as f:
+            merge_config(cfg, json.load(f))
+    return cfg
+
+
+def merge_config(base: dict, extra: dict):
+    """Накладывает extra на base; вложенные разделы объединяются по ключам."""
+    for key, value in extra.items():
+        if isinstance(value, dict) and isinstance(base.get(key), dict):
+            merge_config(base[key], value)
+        else:
+            base[key] = value
 
 
 def resolve_paths(cfg):
