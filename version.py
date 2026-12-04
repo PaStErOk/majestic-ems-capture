@@ -1,6 +1,7 @@
 """Номер версии программы. Перед переносом в main увеличьте его и допишите CHANGELOG.md."""
 VERSION = "0.2.0"
 
+REPO = "PaStErOk/majestic-ems-capture"
 AUTHOR = "PaStErOk"
 ABOUT = (f"Majestic Capture {VERSION}\n"
          "Сделано для EMS Majestic RP, сервер №10 (Washington).\n"

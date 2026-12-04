@@ -66,7 +66,8 @@ def ensure_files(app_dir: Path = None, bundle_dir: Path = None) -> list:
 
 # модули, без которых программа не работает: проверка собранного exe
 REQUIRED_MODULES = ["keyboard", "winocr", "PIL.ImageGrab", "psutil", "win32gui", "win32process",
-                    "pygetwindow", "tzlocal", "tkinter", "panel", "reports", "sorting", "detect"]
+                    "pygetwindow", "tzlocal", "tkinter", "panel", "reports", "sorting", "detect",
+                    "ssl", "updates", "support_ui", "bug_report"]
 
 
 def selftest() -> int:

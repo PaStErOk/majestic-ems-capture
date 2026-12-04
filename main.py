@@ -33,6 +33,8 @@ import review
 import sorting
 import sound
 import storage
+import support_ui
+import updates
 import user_profile
 from panel import Panel
 
@@ -388,6 +390,8 @@ def start_ui_watchdog(panel, paths, stream):
 def main():
     if "--selftest" in sys.argv:
         sys.exit(apppaths.selftest())
+    if "--selftest-update" in sys.argv:
+        sys.exit(updates.selftest_swap())
     created = apppaths.ensure_files()  # до всего остального: без config.json запуск невозможен
     stream = setup_logging()
     # два одновременно запущенных экземпляра ставят каждый свой хук — каждое нажатие тогда
@@ -722,6 +726,10 @@ def main():
 
     start_duty_reminder(cfg, paths, panel)
     start_ui_watchdog(panel, paths, stream)
+    panel.is_busy = lambda: (busy.is_set() or long_busy.is_set()
+                             or not job_queue.empty() or not long_queue.empty())
+    if updates.load_settings(paths["logs_dir"])["on_start"]:
+        panel.root.after(3000, lambda: support_ui.check_updates(panel, manual=False))
     panel.run()
 
 

@@ -18,6 +18,8 @@ import gov_report
 import gov_ui
 import sorting
 import sound
+import support_ui
+import updates
 import user_profile
 import version
 from overlay import Overlay
@@ -63,6 +65,7 @@ class Panel:
                  hotkey_labels=None, duty_defaults=None):
         self.duty_defaults = duty_defaults or {}
         self.profile_path = apppaths.APP_DIR / "config.local.json"
+        self.is_busy = lambda: False  # main подменяет: идёт ли сейчас какое-то действие
         self.prices_path = prices_path
         hk = {"capture": "F9", "duty": "F10", "tablet": "F11", "cycle_mode": "F12"}
         hk.update(hotkey_labels or {})
@@ -184,12 +187,36 @@ class Panel:
             variables[key] = tk.BooleanVar(value=key in enabled)
             ttk.Checkbutton(popup, text=label, variable=variables[key], command=changed).pack(
                 anchor="w", padx=16, pady=2)
-        tk.Label(popup, text=version.ABOUT, fg="#505050", justify="left", font=("Segoe UI", 8)).pack(
+        tk.Label(popup, text="Обновления", font=("Segoe UI", 9, "bold")).pack(padx=12, pady=(8, 2), anchor="w")
+        update_vars = {key: tk.BooleanVar(value=value)
+                       for key, value in updates.load_settings(self.logs_dir).items()}
+
+        def save_updates():
+            try:
+                updates.save_settings(self.logs_dir, {key: var.get() for key, var in update_vars.items()})
+            except Exception as e:
+                self._report_ui_error("настройки обновлений", e)
+
+        for key, label in (("on_start", "Проверять при запуске"),
+                           ("dev", "Предлагать и проверочные сборки (могут работать нестабильно)")):
+            ttk.Checkbutton(popup, text=label, variable=update_vars[key], command=save_updates).pack(
+                anchor="w", padx=16, pady=2)
+        self._support_buttons(popup).pack(padx=12, pady=(4, 0))
+        tk.Label(popup, text=f"Сборка: {updates.current_tag()}\n" + version.ABOUT, fg="#505050",
+                 justify="left", font=("Segoe UI", 8)).pack(
             padx=12, pady=(10, 0), anchor="w")
         buttons = tk.Frame(popup)
         buttons.pack(pady=10)
         tk.Button(buttons, text="Мой профиль", width=14, command=self.show_profile_popup).pack(side="left", padx=4)
         tk.Button(buttons, text="Закрыть", width=12, command=popup.destroy).pack(side="left", padx=4)
+
+    def _support_buttons(self, parent):
+        frame = tk.Frame(parent)
+        tk.Button(frame, text="Проверить обновления", width=20,
+                  command=lambda: support_ui.check_updates(self)).pack(side="left", padx=2)
+        tk.Button(frame, text="Сообщить о баге", width=16,
+                  command=lambda: support_ui.show_bug_popup(self)).pack(side="left", padx=2)
+        return frame
 
     # ---- мой профиль ----
     def show_profile_popup(self):
@@ -1004,6 +1031,8 @@ class Panel:
         row = 0
         tk.Button(popup, text="Мой профиль", width=28, command=self.show_profile_popup).grid(
             row=row, column=0, padx=12, pady=(8, 2), sticky="w")
+        row += 1
+        self._support_buttons(popup).grid(row=row, column=0, padx=10, pady=2, sticky="w")
         row += 1
         tk.Label(popup, text="GOV", font=("Segoe UI", 9, "bold")).grid(row=row, column=0, sticky="w", padx=6, pady=(8, 2))
         row += 1

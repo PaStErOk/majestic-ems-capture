@@ -58,6 +58,8 @@ def prepare(branch: str, run_number: str):
 if __name__ == "__main__":
     tag, title, test, notes = prepare(sys.argv[1], sys.argv[2])
     (ROOT / "notes.md").write_text(notes, encoding="utf-8")
+    # зашивается в exe: по этому тегу программа понимает, есть ли релиз новее
+    (ROOT / "build_info.py").write_text(f'TAG = "{tag}"\n', encoding="utf-8")
     output = f"tag={tag}\ntitle={title}\nprerelease={'true' if test else 'false'}\n"
     with open(os.environ.get("GITHUB_OUTPUT", os.devnull), "a", encoding="utf-8") as f:
         f.write(output)

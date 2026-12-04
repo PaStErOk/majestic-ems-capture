@@ -19,6 +19,7 @@ GOV отчёты/
 Документы из архива/
 *.spec
 notes.md
+build_info.py
 config.local.json
 *.exe
 build/

@@ -25,6 +25,10 @@ jobs:
         with:
           python-version: "3.9"
       - run: python -m pip install -r requirements.txt pyinstaller
+      - name: Версия и описание релиза
+        id: release
+        shell: bash
+        run: python release.py "$GITHUB_REF_NAME" "$GITHUB_RUN_NUMBER"
       - run: python build.py
       - name: Проверка собранного exe
         shell: pwsh
@@ -32,10 +36,17 @@ jobs:
           $p = Start-Process dist\MajesticCapture.exe -ArgumentList "--selftest" -Wait -PassThru
           Get-Content dist\selftest.log -Encoding utf8
           exit $p.ExitCode
-      - name: Описание релиза
-        id: release
-        shell: bash
-        run: python release.py "$GITHUB_REF_NAME" "$GITHUB_RUN_NUMBER"
+      - name: Проверка обновления (скачивание и замена работающего exe)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory upd | Out-Null
+          Copy-Item dist\MajesticCapture.exe upd\MajesticCapture.exe
+          $p = Start-Process upd\MajesticCapture.exe -ArgumentList "--selftest-update" -Wait -PassThru
+          Get-Content upd\selftest_update.log -Encoding utf8
+          if ($p.ExitCode -ne 0) { exit $p.ExitCode }
+          $p = Start-Process upd\MajesticCapture.exe -ArgumentList "--selftest" -Wait -PassThru
+          Get-Content upd\selftest.log -Encoding utf8
+          exit $p.ExitCode
       - name: Релиз на GitHub
         if: github.ref_name == 'main' || github.ref_name == 'dev'
         shell: bash
