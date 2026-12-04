@@ -17,7 +17,7 @@ REQUIREMENTS = """### Для работы требуется русский OCR 
 ```
 Add-WindowsCapability -Online -Name "Language.OCR~~~ru-RU~0.0.1.0"
 ```
-После установки перезапустите программу."""
+После установки перезапустите программу. Если OCR нет, программа сама предложит его установить."""
 
 
 def section(changelog: str, version: str) -> str:

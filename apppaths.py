@@ -67,7 +67,7 @@ def ensure_files(app_dir: Path = None, bundle_dir: Path = None) -> list:
 # модули, без которых программа не работает: проверка собранного exe
 REQUIRED_MODULES = ["keyboard", "winocr", "PIL.ImageGrab", "psutil", "win32gui", "win32process",
                     "pygetwindow", "tzlocal", "tkinter", "panel", "reports", "sorting", "detect",
-                    "ssl", "updates", "support_ui", "bug_report"]
+                    "ssl", "updates", "support_ui", "bug_report", "ocr_setup"]
 
 
 def selftest() -> int:
@@ -80,6 +80,11 @@ def selftest() -> int:
         except Exception as e:
             failed += 1
             lines.append(f"FAIL {name}: {e!r}")
+    try:  # только сведения: на сборочной машине русского OCR может не быть
+        import ocr_setup
+        lines.append(f"info русский OCR: {ocr_setup.is_available()}")
+    except Exception as e:
+        lines.append(f"info русский OCR: {e!r}")
     try:
         from zoneinfo import ZoneInfo
         ZoneInfo("Europe/Moscow")

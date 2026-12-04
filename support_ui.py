@@ -1,4 +1,4 @@
-"""Окна «Проверить обновления» и «Сообщить о баге»."""
+"""Окна «Обновления», «Сообщить о баге» и установка русского OCR."""
 import os
 import sys
 import threading
@@ -10,6 +10,7 @@ from tkinter import messagebox, ttk
 import actionlog
 import apppaths
 import bug_report
+import ocr_setup
 import updates
 
 
@@ -30,35 +31,183 @@ def _popup(panel, title, name):
     return popup
 
 
-def check_updates(panel, manual=True):
-    """Спрашивает GitHub в фоне. При запуске (manual=False) молчит, если нового нет или нет сети."""
+def check_updates(panel):
+    """Тихая проверка при запуске: окно появляется, только если есть новая версия."""
     include_dev = updates.load_settings(panel.logs_dir)["dev"]
-    if manual:
-        panel.set_status("⏳ Проверяю обновления...")
 
+    def done(releases, error):
+        if error is not None:
+            actionlog.log_action(panel.logs_dir, "Проверка обновлений", "warn", repr(error))
+            return
+        info = updates.find_update(releases, updates.current_tag(), include_dev)
+        if info:
+            panel.set_status(f"🔔 Доступно обновление {info['tag']}")
+            show_update_popup(panel, info)
+
+    _fetch(panel, done)
+
+
+def _fetch(panel, done):
+    """Спрашивает GitHub в фоне и вызывает done(релизы, ошибка) в потоке окна."""
     def work():
         try:
-            info, error = updates.find_update(updates.fetch_releases(), updates.current_tag(), include_dev), None
+            releases, error = updates.fetch_releases(), None
         except Exception as e:
-            info, error = None, e
+            releases, error = [], e
+        panel.post(lambda: done(releases, error))
 
-        def show():
+    threading.Thread(target=work, daemon=True, name="update-check").start()
+
+
+def describe(releases, current: str, include_dev: bool, frozen: bool):
+    """(текст для окна обновлений, найденное обновление или None)."""
+    info = updates.find_update(releases, current, include_dev)
+    if info:
+        return f"🔔 Есть новая версия: {info['tag']}", info
+    if not frozen:  # из исходников номера сборки нет — просто показываем, что лежит на GitHub
+        latest = updates.find_update(releases, "v0.0.0", include_dev)
+        if latest:
+            return f"Запущено из исходного кода. Последняя сборка на GitHub: {latest['tag']}", latest
+    text = f"✅ Новее {current} ничего нет."
+    other = None if include_dev else updates.find_update(releases, current, True)
+    if other:
+        text += f"\nЕсть проверочная сборка {other['tag']} — чтобы получить её, поставьте галочку выше."
+    elif not include_dev and updates.find_update(releases, "v0.0.0") is None:
+        text += "\nПроверенных релизов на GitHub пока нет."
+    return text, None
+
+
+def show_updates(panel):
+    popup = _popup(panel, "Обновления", "_updates_window")
+    tk.Label(popup, text=f"У вас: {updates.current_tag()}", font=("Segoe UI", 10, "bold")).pack(
+        padx=14, pady=(10, 4), anchor="w")
+    variables = {key: tk.BooleanVar(value=value)
+                 for key, value in updates.load_settings(panel.logs_dir).items()}
+    status = tk.StringVar()
+    found = {"info": None, "ticket": 0}
+
+    def save():
+        try:
+            updates.save_settings(panel.logs_dir, {key: var.get() for key, var in variables.items()})
+        except Exception as e:
+            panel._report_ui_error("настройки обновлений", e)
+
+    def check():
+        found["ticket"] += 1
+        ticket, include_dev = found["ticket"], variables["dev"].get()
+        status.set("Проверяю...")
+        open_button.config(state="disabled")
+
+        def done(releases, error):
+            if ticket != found["ticket"] or not popup.winfo_exists():
+                return  # пока ждали ответ, галочку переключили или окно закрыли
             if error is not None:
                 actionlog.log_action(panel.logs_dir, "Проверка обновлений", "warn", repr(error))
-                if manual:
-                    panel.set_status("⚠️ Не удалось проверить обновления (нет связи с GitHub?)")
-            elif info:
-                panel.set_status(f"🔔 Доступно обновление {info['tag']}")
-                show_update_popup(panel, info)
-            elif manual:
-                channel = "включая проверочные" if include_dev else "только проверенные"
-                message = f"Новее {updates.current_tag()} ничего нет ({channel} версии)."
-                panel.set_status("✅ " + message)
-                show_message(panel, "Обновления", message)
+                status.set("⚠️ Не удалось проверить обновления (нет связи с GitHub?)")
+                return
+            text, found["info"] = describe(releases, updates.current_tag(), include_dev, apppaths.FROZEN)
+            status.set(text)
+            if found["info"]:
+                open_button.config(state="normal")
+
+        _fetch(panel, done)
+
+    def toggle_dev():
+        save()
+        check()
+
+    ttk.Checkbutton(popup, text="Проверять при запуске", variable=variables["on_start"], command=save).pack(
+        padx=18, anchor="w", pady=1)
+    ttk.Checkbutton(popup, text="Ставить и проверочные (dev) сборки — могут работать нестабильно",
+                    variable=variables["dev"], command=toggle_dev).pack(padx=18, anchor="w", pady=1)
+    tk.Label(popup, textvariable=status, fg="#204060", wraplength=430, justify="left").pack(
+        padx=14, pady=8, anchor="w")
+    buttons = tk.Frame(popup)
+    buttons.pack(pady=(0, 10))
+    open_button = tk.Button(buttons, text="Подробнее / установить", width=22, state="disabled",
+                            command=lambda: show_update_popup(panel, found["info"]))
+    open_button.pack(side="left", padx=4)
+    tk.Button(buttons, text="Проверить снова", width=16, command=check).pack(side="left", padx=4)
+    tk.Button(buttons, text="Закрыть", width=10, command=popup.destroy).pack(side="left", padx=4)
+    check()
+
+
+def check_ocr(panel, lang: str):
+    """При запуске: если русского OCR нет, предлагает установить (после отказа — только строка статуса)."""
+    def work():
+        available = ocr_setup.is_available(lang)
+
+        def show():
+            panel.ocr_missing = available is False
+            if not panel.ocr_missing:
+                return
+            actionlog.log_action(panel.logs_dir, "Русский OCR не установлен", "warn")
+            if ocr_setup.declined(panel.logs_dir):
+                panel.set_status("📁 Русского OCR нет: скрины идут в папку проверки.\nУстановить: Настройки → Русский OCR")
+            else:
+                show_ocr_popup(panel, lang)
 
         panel.post(show)
 
-    threading.Thread(target=work, daemon=True, name="update-check").start()
+    threading.Thread(target=work, daemon=True, name="ocr-check").start()
+
+
+def show_ocr_popup(panel, lang: str = "ru"):
+    popup = _popup(panel, "Русский OCR", "_ocr_popup")
+    available = ocr_setup.is_available(lang)
+    heading = "Русский OCR установлен ✅" if available else "Не установлен русский OCR Windows"
+    title = tk.Label(popup, text=heading, font=("Segoe UI", 10, "bold"))
+    title.pack(padx=14, pady=(10, 4), anchor="w")
+    tk.Label(popup, justify="left", wraplength=470, text=(
+        "Без него программа не понимает, что на скрине: всё будет складываться в папку проверки. "
+        "Установка бесплатная, из Windows: нужны интернет и разрешение администратора.\n\n"
+        "Выполнится команда:")).pack(padx=14, anchor="w")
+    command = tk.Entry(popup, width=72)
+    command.insert(0, ocr_setup.COMMAND)
+    command.config(state="readonly")
+    command.pack(padx=14, pady=4, anchor="w")
+    status = tk.StringVar()
+    tk.Label(popup, textvariable=status, fg="#204060", wraplength=470, justify="left").pack(padx=14, anchor="w")
+
+    def install():
+        try:
+            started = ocr_setup.start_install()
+        except Exception as e:
+            actionlog.log_action(panel.logs_dir, "Установка OCR", "error", repr(e))
+            started = False
+        if started:
+            actionlog.log_action(panel.logs_dir, "Установка OCR запущена", "ok")
+            status.set("Открылось окно PowerShell. Когда там напишет «Готово», нажмите «Проверить снова».")
+        else:
+            status.set("⚠️ Установка не запустилась (отказано в правах?). Можно выполнить команду вручную "
+                       "в PowerShell от имени администратора.")
+
+    def recheck():
+        now = ocr_setup.is_available(lang)
+        panel.ocr_missing = now is False
+        if now:
+            ocr_setup.set_declined(panel.logs_dir, False)
+            title.config(text="Русский OCR установлен ✅")
+            status.set("Всё готово. Если скрины всё равно не распознаются — перезапустите программу.")
+            panel.set_status("✅ Русский OCR установлен")
+        else:
+            status.set("Пока не вижу OCR. Если установка уже закончилась — перезапустите программу или компьютер.")
+
+    def refuse():
+        ocr_setup.set_declined(panel.logs_dir, True)
+        popup.destroy()
+        panel.set_status("📁 Без OCR скрины идут в папку проверки.\nУстановить: Настройки → Русский OCR")
+        show_message(panel, "Ладно", ocr_setup.DECLINED_REPLY + "\n\nСкрины будут сохраняться в папку проверки, "
+                     "разобрать их можно через «Меню → Проверка скриншотов».")
+
+    buttons = tk.Frame(popup)
+    buttons.pack(pady=10)
+    tk.Button(buttons, text="Установить", width=14, command=install).pack(side="left", padx=4)
+    tk.Button(buttons, text="Проверить снова", width=16, command=recheck).pack(side="left", padx=4)
+    if available:
+        tk.Button(buttons, text="Закрыть", width=10, command=popup.destroy).pack(side="left", padx=4)
+    else:
+        tk.Button(buttons, text="Не буду ставить", width=16, command=refuse).pack(side="left", padx=4)
 
 
 def show_message(panel, title, message):

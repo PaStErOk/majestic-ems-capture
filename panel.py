@@ -66,6 +66,7 @@ class Panel:
         self.duty_defaults = duty_defaults or {}
         self.profile_path = apppaths.APP_DIR / "config.local.json"
         self.is_busy = lambda: False  # main подменяет: идёт ли сейчас какое-то действие
+        self.ocr_missing = False  # выясняется при запуске (support_ui.check_ocr)
         self.prices_path = prices_path
         hk = {"capture": "F9", "duty": "F10", "tablet": "F11", "cycle_mode": "F12"}
         hk.update(hotkey_labels or {})
@@ -88,7 +89,9 @@ class Panel:
         # и если оба topmost, главная панель (перерисовывается каждые 100мс статусом)
         # периодически перебивает и закрывает свой же оверлей сверху. Оверлею topmost
         # оставляем, панель просто обычное окно — на неё переключаются вручную.
-        self.root.geometry("270x260+40+40")
+        # высоту окно подбирает само: длинный статус не должен прятать нижние кнопки
+        self.root.geometry("+40+40")
+        self.root.minsize(270, 260)
         self.root.resizable(False, False)
         _bind_layout_independent_clipboard(self.root)
 
@@ -132,6 +135,8 @@ class Panel:
         tk.Button(row3, text="Прочее", width=13, command=self.show_others_popup).pack(side="left", padx=2)
         tk.Button(row3, text="MEM-событие", width=13, command=self.show_mem_popup).pack(side="left", padx=2)
 
+        self._support_buttons(self.root).pack(pady=(0, 8))
+
         self.root.after(50, self._poll_queue)
 
     # ---- режим ----
@@ -149,7 +154,6 @@ class Panel:
                 ttk.Radiobutton(
                     row, text=m, value=m, variable=self.mode_var, command=self._on_mode_pick,
                 ).pack(side="left", padx=2)
-        self.root.geometry("270x285" if rows[1] else "270x260")
 
     def apply_departments(self, enabled):
         current = self.current_mode
@@ -187,21 +191,10 @@ class Panel:
             variables[key] = tk.BooleanVar(value=key in enabled)
             ttk.Checkbutton(popup, text=label, variable=variables[key], command=changed).pack(
                 anchor="w", padx=16, pady=2)
-        tk.Label(popup, text="Обновления", font=("Segoe UI", 9, "bold")).pack(padx=12, pady=(8, 2), anchor="w")
-        update_vars = {key: tk.BooleanVar(value=value)
-                       for key, value in updates.load_settings(self.logs_dir).items()}
-
-        def save_updates():
-            try:
-                updates.save_settings(self.logs_dir, {key: var.get() for key, var in update_vars.items()})
-            except Exception as e:
-                self._report_ui_error("настройки обновлений", e)
-
-        for key, label in (("on_start", "Проверять при запуске"),
-                           ("dev", "Предлагать и проверочные сборки (могут работать нестабильно)")):
-            ttk.Checkbutton(popup, text=label, variable=update_vars[key], command=save_updates).pack(
-                anchor="w", padx=16, pady=2)
-        self._support_buttons(popup).pack(padx=12, pady=(4, 0))
+        tk.Button(popup, text="Русский OCR...", width=20,
+                  command=lambda: support_ui.show_ocr_popup(self, self.duty_defaults.get("ocr_lang", "ru"))).pack(
+            padx=12, pady=(8, 0))
+        self._support_buttons(popup).pack(padx=12, pady=(6, 0))
         tk.Label(popup, text=f"Сборка: {updates.current_tag()}\n" + version.ABOUT, fg="#505050",
                  justify="left", font=("Segoe UI", 8)).pack(
             padx=12, pady=(10, 0), anchor="w")
@@ -212,9 +205,9 @@ class Panel:
 
     def _support_buttons(self, parent):
         frame = tk.Frame(parent)
-        tk.Button(frame, text="Проверить обновления", width=20,
-                  command=lambda: support_ui.check_updates(self)).pack(side="left", padx=2)
-        tk.Button(frame, text="Сообщить о баге", width=16,
+        tk.Button(frame, text="Обновления", width=13,
+                  command=lambda: support_ui.show_updates(self)).pack(side="left", padx=2)
+        tk.Button(frame, text="Сообщить о баге", width=15,
                   command=lambda: support_ui.show_bug_popup(self)).pack(side="left", padx=2)
         return frame
 
@@ -1031,8 +1024,6 @@ class Panel:
         row = 0
         tk.Button(popup, text="Мой профиль", width=28, command=self.show_profile_popup).grid(
             row=row, column=0, padx=12, pady=(8, 2), sticky="w")
-        row += 1
-        self._support_buttons(popup).grid(row=row, column=0, padx=10, pady=2, sticky="w")
         row += 1
         tk.Label(popup, text="GOV", font=("Segoe UI", 9, "bold")).grid(row=row, column=0, sticky="w", padx=6, pady=(8, 2))
         row += 1

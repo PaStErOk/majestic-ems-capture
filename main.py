@@ -183,6 +183,9 @@ def do_capture(cfg, paths, panel):
         elif status == "no_bodycam":
             panel.set_status(f"⚠️ {category}, но НЕТ bodycam!\nСкрин ушёл в '{cfg['review_folder']}'.\n{path.name}{shift_note}")
             sound.play("capture_warn", cfg["sounds"])
+        elif status == "ocr_error" and panel.ocr_missing is True:
+            panel.set_status(f"📁 Русского OCR нет — скрин в '{cfg['review_folder']}', разбирать вручную.\n{path.name}{shift_note}")
+            sound.play("capture_unrecognized", cfg["sounds"])
         elif status == "ocr_error":
             panel.set_status(f"❌ Ошибка OCR: {ocr_error}\nСкрин сохранён в '{cfg['review_folder']}'.\n{path.name}{shift_note}")
             sound.play("capture_unrecognized", cfg["sounds"])
@@ -728,8 +731,9 @@ def main():
     start_ui_watchdog(panel, paths, stream)
     panel.is_busy = lambda: (busy.is_set() or long_busy.is_set()
                              or not job_queue.empty() or not long_queue.empty())
+    panel.root.after(1000, lambda: support_ui.check_ocr(panel, cfg["ocr_lang"]))
     if updates.load_settings(paths["logs_dir"])["on_start"]:
-        panel.root.after(3000, lambda: support_ui.check_updates(panel, manual=False))
+        panel.root.after(3000, lambda: support_ui.check_updates(panel))
     panel.run()
 
 
