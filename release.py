@@ -47,7 +47,8 @@ def prepare(branch: str, run_number: str):
     notes = section((ROOT / "CHANGELOG.md").read_text(encoding="utf-8"), VERSION)
     notes += "\n\n" + REQUIREMENTS
     if test:
-        notes = "⚠️ Сборка из ветки dev, ещё не проверена.\n\n" + notes
+        notes = ("⚠️ **Проверочная сборка из ветки dev: ещё не проверена и может работать нестабильно.**\n"
+                 "Проверенные версии выходят без пометки Pre-release.\n\n") + notes
     listed = commits()
     if listed:
         notes += f"\n\n### Коммиты\n{listed}"
