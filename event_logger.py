@@ -5,6 +5,7 @@ from pathlib import Path
 
 import gov_report
 import jsonio
+import loglock
 
 MSK = zoneinfo.ZoneInfo("Europe/Moscow")
 
@@ -63,13 +64,14 @@ def parse_dt(dt_str: str) -> str:
 
 
 def _append_row(path: Path, row, header=HEADER):
-    is_new = not path.exists()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "a", newline="", encoding="utf-8") as f:
-        writer = csv.writer(f, delimiter=";")
-        if is_new:
-            writer.writerow(header)
-        writer.writerow(row)
+    with loglock.LOCK:
+        is_new = not path.exists()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "a", newline="", encoding="utf-8") as f:
+            writer = csv.writer(f, delimiter=";")
+            if is_new:
+                writer.writerow(header)
+            writer.writerow(row)
 
 
 DI_HEADER = HEADER + ["Статик кандидата"]

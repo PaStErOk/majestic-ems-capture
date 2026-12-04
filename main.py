@@ -2,7 +2,6 @@ import ctypes
 import faulthandler
 import json
 import queue
-import re
 import shutil
 import sys
 import threading
@@ -27,7 +26,6 @@ import dedupe
 import detect
 import duty
 import duty_options
-import gov_report
 import jsonio
 import prices_editor
 import reports
@@ -35,6 +33,7 @@ import review
 import sorting
 import sound
 import storage
+import user_profile
 from panel import Panel
 
 SCRIPT_DIR = apppaths.APP_DIR  # папка программы: рядом с main.py или с exe
@@ -495,10 +494,6 @@ def main():
         "edit_gov_prices": "Scripts\\Reporter\\data\\gov_prices.json",
     }
 
-    # «Имя | статик» для шапки отчётов — из строки person (без упоминания <@…>)
-    person_cfg = cfg.get("gov_report", {}).get("person", gov_report.DEFAULT_PERSON)
-    identity = re.sub(r"<@!?[^>]*>\s*", "", person_cfg).strip()
-
     def on_menu_launch(item):
         action = item.get("action")
         if action in NATIVE_SORT_ACTIONS:
@@ -522,12 +517,16 @@ def main():
                         cfg, paths, panel, lambda root: cleanup.delete_week(
                             root, window[1], cfg.get("gov_screens_folder", "GOV скрины")), item["label"])),
                     sorting.week_window, sorting.window_for_close, title="Удалить неделю",
-                    note="Недельник и GOV-скрины до конца этой недели удалятся,\n"
-                         "записи журналов уйдут в Logs/archive. Более новое останется.",
-                    button="Удалить")
+                    note="Папка «Недельник» очистится целиком. GOV-скрины и записи\n"
+                         "журналов — только до конца этой недели (журналы уйдут\n"
+                         "в Logs/archive), более новые останутся.",
+                    button="Удалить", closed_only=True)
                 return
             enqueue_long(item["label"], lambda: do_delete(cfg, paths, panel, NATIVE_DELETE_ACTIONS[action], item["label"]))
         elif action in NATIVE_REPORT_ACTIONS:
+            def identity():  # «Имя | статик» для шапки; читаем в момент запуска — профиль могли поменять
+                return user_profile.identity(user_profile.load(cfg, paths["logs_dir"]))
+
             def start_report(departments=None, **extra):
                 kwargs = {} if departments is None else {"departments": departments}
                 kwargs.update(extra)
@@ -537,12 +536,12 @@ def main():
             if action == "report_week":
                 panel.ask_report_departments(
                     lambda chosen, profile, window: start_report(
-                        chosen, profile=profile, identity=identity, window=window))
+                        chosen, profile=profile, identity=identity(), window=window))
             elif action == "report_rank":
                 panel.ask_report_profile(
-                    lambda profile: start_report(profile=profile, identity=identity), title=item["label"])
+                    lambda profile: start_report(profile=profile, identity=identity()), title=item["label"])
             elif action == "report_gov":
-                gov_cfg = cfg.get("gov_report", {})
+                mine = user_profile.load(cfg, paths["logs_dir"])
                 panel.ask_gov_params(
                     lambda number, department, links, person, pings, window, quantities: start_report(
                         logs_dir=paths["logs_dir"],
@@ -550,8 +549,8 @@ def main():
                         number=number, department=department, links=links,
                         person=person, pings=pings, window=window, quantities=quantities,
                     ),
-                    person=gov_cfg.get("person", gov_report.DEFAULT_PERSON),
-                    pings=gov_cfg.get("pings", gov_report.DEFAULT_PINGS),
+                    person=user_profile.person(mine),
+                    pings=user_profile.mentions(mine["gov_roles"]),
                 )
             else:
                 start_report()

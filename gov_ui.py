@@ -15,6 +15,7 @@ import gov_collect
 import gov_report
 import sorting
 import sound
+import user_profile
 
 
 def _popup(panel, title):
@@ -65,14 +66,14 @@ def ask_gov_params(panel, on_ok, person="", pings=""):
     def ids(text, pattern):
         return " ".join(re.findall(pattern, text))
 
+    mine = user_profile.load(cfg, panel.logs_dir)
     popup = _popup(panel, "GOV-отчёт")
     number = _field(popup, 0, "№ выплаты:", next_number, 12)
-    department = _field(popup, 1, "Отдел:", saved.get("department") or default_department, 12)
+    department = _field(popup, 1, "Отдел:", mine["department"] or saved.get("department") or default_department, 12)
     close = _field(popup, 2, "Неделя закрывается (сб, 20:00):",
                    default_close_date().strftime("%d.%m.%Y"), 12)
-    user = _field(popup, 3, "Мой Discord ID:",
-                  saved.get("user_id") or panel._load_profile().get("user_id") or ids(person, r"<@!?(\d+)>"))
-    roles = _field(popup, 4, "ID ролей для пинга:", saved.get("role_ids") or ids(pings, r"<@&(\d+)>"))
+    user = _field(popup, 3, "Мой Discord ID:", mine["discord_id"] or ids(person, r"<@!?(\d+)>"))
+    roles = _field(popup, 4, "ID ролей для пинга:", mine["gov_roles"] or ids(pings, r"<@&(\d+)>"))
     default_link = _field(popup, 5, "Общая ссылка на скрины:")
 
     table = tk.Frame(popup)
@@ -232,6 +233,8 @@ def ask_gov_params(panel, on_ok, person="", pings=""):
         except Exception as e:
             panel._report_ui_error("GOV-отчёт", e)
         panel._save_profile(user_id=user_ids[0])
+        panel.sync_profile(discord_id=user_ids[0], gov_roles=" ".join(role_ids),
+                           department=department.get().strip())
         if "<@" in person:
             person_text = re.sub(r"<@!?[^>]*>", f"<@{user_ids[0]}>", person, count=1)
         else:
@@ -280,17 +283,19 @@ def show_awards_popup(panel):
     root = panel.logs_dir.parent
     state_path = panel.logs_dir / "awards_state.json"
     saved = _load_json(state_path)
-    person = cfg.get("gov_report", {}).get("person", gov_report.DEFAULT_PERSON)
+    mine = user_profile.load(cfg, panel.logs_dir)
+    own = user_profile.identity(mine)
     popup = _popup(panel, "Грамота / медаль")
     kind = tk.StringVar(value=awards.GRAMOTA)
     for i, (key, label) in enumerate(awards.FOLDERS.items()):
         ttk.Radiobutton(popup, text=label, value=key, variable=kind).grid(row=0, column=i, padx=12, pady=(10, 4))
     number = _field(popup, 1, "№ запроса:", "1", 8)
-    user = _field(popup, 2, "Мой Discord ID:", panel._load_profile().get("user_id", ""))
+    user = _field(popup, 2, "Мой Discord ID:", mine["discord_id"])
     identity = _field(popup, 3, "Имя Фамилия | ID-карты:",
-                      saved.get("identity") or re.sub(r"<@!?[^>]*>\s*\|?\s*", "", person).strip())
-    position = _field(popup, 4, "Должность:", saved.get("position", ""))
-    tenure = _field(popup, 5, f"Выслуга лет (грамота, от {options['min_tenure']}):", saved.get("tenure", ""), 8)
+                      own if cfg.get("profile") is not None and own else saved.get("identity") or own)
+    position = _field(popup, 4, "Должность:", mine["position"] or saved.get("position", ""))
+    tenure = _field(popup, 5, f"Выслуга лет (грамота, от {options['min_tenure']}):",
+                    user_profile.stazh(mine) or saved.get("tenure", ""), 8)
     link = _field(popup, 6, "Ссылка на скрины и планшет:")
     result = tk.StringVar(value=f"Сначала соберите {options['min_pmp']} скринов ПМП, загрузите их и вставьте ссылку.")
     tk.Label(popup, textvariable=result, wraplength=440, justify="left").grid(row=8, column=0, columnspan=2, padx=12, pady=(0, 8))
@@ -348,6 +353,8 @@ def show_awards_popup(panel):
                                               "tenure": tenure.get()}, ensure_ascii=False), encoding="utf-8")
         except Exception as e:
             panel._report_ui_error("награда", e)
+        name, static = user_profile.split_identity(identity.get())
+        panel.sync_profile(discord_id=user_ids[0], name=name, static=static, position=position.get().strip())
         panel.show_report_popup("Запрос на награду", text, None)
 
     buttons = tk.Frame(popup)

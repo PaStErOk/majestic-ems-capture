@@ -60,11 +60,17 @@ def window_for_close(close_date):
 
 
 def default_close_date(now=None):
-    """Дата закрытия недели, которую обычно имеют в виду: в первые сутки после субботних 20:00 —
-    только что закрытая неделя, иначе текущая."""
-    start, end = week_window(now)
-    moment = now or datetime.now(_MSK)
-    return (start if moment - start < timedelta(days=1) else end).date()
+    """Дата закрытия недели, которую обычно имеют в виду: с субботы 20:00 до конца понедельника
+    (МСК) — только что закрытая неделя, со вторника — текущая."""
+    moment = (now or datetime.now(_MSK)).astimezone(_MSK)
+    start, end = week_window(moment)
+    tuesday = (start + timedelta(days=3)).replace(hour=0, minute=0)
+    return (start if moment < tuesday else end).date()
+
+
+def last_closed_date(now=None):
+    """Дата закрытия последней уже закрытой недели."""
+    return week_window(now)[0].date()
 
 
 def _shot_time(path: Path) -> datetime:

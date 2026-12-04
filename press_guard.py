@@ -61,7 +61,9 @@ class PressGuard:
                 return False
             self._echoes[key] = []
             self._echo_hold[key] = False
-            if self._down.get(key) and repeat:
+            # зажатую клавишу, которую видит опрос, запоздавший хук повторно не нажимает,
+            # даже если между его событиями прошло больше REPEAT_GAP
+            if self._down.get(key) and (repeat or self._poll_saw.get(key)):
                 return False
             self._take(key, event_time)
             self._poll_saw[key] = False

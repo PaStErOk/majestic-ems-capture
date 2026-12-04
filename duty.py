@@ -9,6 +9,7 @@ import keyboard
 
 import game_window
 import jsonio
+import loglock
 
 MSK = zoneinfo.ZoneInfo("Europe/Moscow")
 
@@ -154,12 +155,13 @@ def _format_hhmm(delta_seconds: float) -> str:
 
 
 def _append_duty_row(path: Path, row: list):
-    is_new = not path.exists()
-    with open(path, "a", newline="", encoding="utf-8") as f:
-        writer = csv.writer(f, delimiter=";")
-        if is_new:
-            writer.writerow(DUTY_LOG_HEADER)
-        writer.writerow(row)
+    with loglock.LOCK:
+        is_new = not path.exists()
+        with open(path, "a", newline="", encoding="utf-8") as f:
+            writer = csv.writer(f, delimiter=";")
+            if is_new:
+                writer.writerow(DUTY_LOG_HEADER)
+            writer.writerow(row)
 
 
 def _shot_times(state: dict) -> list:

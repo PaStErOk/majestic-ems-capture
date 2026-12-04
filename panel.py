@@ -10,6 +10,7 @@ import tkinter as tk
 from tkinter import ttk
 
 import actionlog
+import apppaths
 import departments
 import duty_options
 import event_logger
@@ -17,6 +18,7 @@ import gov_report
 import gov_ui
 import sorting
 import sound
+import user_profile
 import version
 from overlay import Overlay
 
@@ -60,6 +62,7 @@ class Panel:
                  menu_sections=None, on_menu_launch=None, overlay_cfg=None, prices_path=None,
                  hotkey_labels=None, duty_defaults=None):
         self.duty_defaults = duty_defaults or {}
+        self.profile_path = apppaths.APP_DIR / "config.local.json"
         self.prices_path = prices_path
         hk = {"capture": "F9", "duty": "F10", "tablet": "F11", "cycle_mode": "F12"}
         hk.update(hotkey_labels or {})
@@ -74,7 +77,6 @@ class Panel:
         self.on_menu_launch = on_menu_launch
         self.ui_queue = queue.Queue()
         self.ui_calls = queue.Queue()
-        self.id_defaults = {}  # подсказки для полей ID (user_id), задаёт main
         self.heartbeat = time.time()  # обновляется циклом Tk; по нему сторож видит зависание
 
         self.root = tk.Tk()
@@ -184,7 +186,109 @@ class Panel:
                 anchor="w", padx=16, pady=2)
         tk.Label(popup, text=version.ABOUT, fg="#505050", justify="left", font=("Segoe UI", 8)).pack(
             padx=12, pady=(10, 0), anchor="w")
-        tk.Button(popup, text="Закрыть", width=12, command=popup.destroy).pack(pady=10)
+        buttons = tk.Frame(popup)
+        buttons.pack(pady=10)
+        tk.Button(buttons, text="Мой профиль", width=14, command=self.show_profile_popup).pack(side="left", padx=4)
+        tk.Button(buttons, text="Закрыть", width=12, command=popup.destroy).pack(side="left", padx=4)
+
+    # ---- мой профиль ----
+    def show_profile_popup(self):
+        existing = getattr(self, "_profile_popup", None)
+        try:
+            if existing is not None and existing.winfo_exists():
+                existing.lift()
+                return
+        except tk.TclError:
+            pass
+        popup = self._profile_popup = tk.Toplevel(self.root)
+        popup.title("Мой профиль")
+        popup.attributes("-topmost", True)
+        popup.geometry("+120+40")
+        popup.resizable(False, False)
+        data = user_profile.load(self.duty_defaults, self.logs_dir)
+        variables = {key: tk.StringVar(value=data[key]) for key in user_profile.ALL}
+        row = [0]
+
+        def next_row():
+            row[0] += 1
+            return row[0] - 1
+
+        def title(text):
+            tk.Label(popup, text=text, font=("Segoe UI", 9, "bold")).grid(
+                row=next_row(), column=0, columnspan=2, sticky="w", padx=10, pady=(8, 2))
+
+        def field(key, label, width=44):
+            line = next_row()
+            tk.Label(popup, text=label).grid(row=line, column=0, sticky="w", padx=(12, 6), pady=1)
+            tk.Entry(popup, textvariable=variables[key], width=width).grid(
+                row=line, column=1, sticky="w", padx=(0, 12), pady=1)
+
+        def hint(text_var):
+            tk.Label(popup, textvariable=text_var, fg="#204060", justify="left", font=("Segoe UI", 8)).grid(
+                row=next_row(), column=1, sticky="w", padx=(0, 12))
+
+        title("Кто я")
+        field("name", "Имя Фамилия (ник):")
+        field("static", "Статик (ID-карты):", 14)
+        field("discord_id", "Discord ID:", 26)
+        title("Во фракции")
+        field("position", "Должность:")
+        field("rank", "Ранг:", 14)
+        field("department", "Отдел (для GOV):", 14)
+        tenure_var, rank_var = tk.StringVar(), tk.StringVar()
+        field("joined", "Вступил (МСК, ДД.ММ.ГГГГ ЧЧ:ММ):", 18)
+        hint(tenure_var)
+        field("promoted", "Последнее повышение (необяз.):", 18)
+        hint(rank_var)
+        title("ID ролей для пинга (через пробел)")
+        field("report_roles", "Недельный и ранг:")
+        field("gov_roles", "GOV-отчёт:")
+        field("award_roles", "Грамота и медаль:")
+
+        def refresh(*_):
+            tenure_var.set(user_profile.tenure_text(variables["joined"].get()))
+            rank_var.set(user_profile.rank_text(variables["promoted"].get()))
+
+        variables["joined"].trace_add("write", refresh)
+        variables["promoted"].trace_add("write", refresh)
+        refresh()
+        result_var = tk.StringVar()
+        tk.Label(popup, textvariable=result_var, fg="#206020", wraplength=480).grid(
+            row=next_row(), column=0, columnspan=2, pady=(6, 0))
+
+        def save():
+            try:
+                values = user_profile.validate({key: var.get() for key, var in variables.items()})
+                user_profile.save(self.profile_path, self.duty_defaults, values)
+                self._remember_profile(values)
+            except Exception as e:
+                result_var.set(f"⚠️ {e}")
+                return
+            for key, var in variables.items():
+                var.set(values[key])
+            result_var.set("✅ Сохранено в config.local.json")
+            actionlog.log_action(self.logs_dir, "Профиль сохранён", "ok")
+            sound.play("log_ok", self.sounds_cfg)
+
+        buttons = tk.Frame(popup)
+        buttons.grid(row=next_row(), column=0, columnspan=2, pady=8)
+        tk.Button(buttons, text="Сохранить", width=14, command=save).pack(side="left", padx=4)
+        tk.Button(buttons, text="Отделы...", width=12, command=self.show_settings_popup).pack(side="left", padx=4)
+        tk.Button(buttons, text="Закрыть", width=10, command=popup.destroy).pack(side="left", padx=4)
+
+    def _remember_profile(self, values):
+        """Кладёт значения из профиля и в запомненное окнами отчётов (на случай, если раздел
+        profile потом удалят из config.local.json)."""
+        known = {key: values[source] for key, source in
+                 (("rank", "rank"), ("user_id", "discord_id"), ("role_ids", "report_roles")) if values[source]}
+        self._save_profile(**known)
+
+    def sync_profile(self, **changes):
+        """Переносит в профиль то, что поменяли прямо в окне отчёта / GOV / награды."""
+        try:
+            user_profile.sync(self.profile_path, self.duty_defaults, self.logs_dir, **changes)
+        except Exception as e:
+            self._report_ui_error("профиль", e)
 
     def _on_mode_pick(self):
         self.mode_index = self.modes.index(self.mode_var.get())
@@ -686,13 +790,15 @@ class Panel:
     def _profile_fields(self, parent):
         """Поля шапки отчёта (с запомненными значениями); возвращает ({имя: Entry}, строка ошибки)."""
         saved = self._load_profile()
+        mine = user_profile.load(self.duty_defaults, self.logs_dir)
+        counted = user_profile.stazh(mine)  # по дате вступления; можно поправить в поле
         frame = tk.Frame(parent)
         frame.pack(padx=12, pady=(8, 0), anchor="w")
         spec = [
-            ("stazh", "Стаж:", 12, saved.get("stazh", "")),
-            ("rank", "Ранг:", 12, saved.get("rank", "")),
-            ("user_id", "Мой Discord ID:", 34, saved.get("user_id") or self.id_defaults.get("user_id", "")),
-            ("role_ids", "ID ролей для пинга\n(через пробел):", 34, saved.get("role_ids", "")),
+            ("stazh", "Стаж (по профилю):" if counted else "Стаж:", 12, counted or saved.get("stazh", "")),
+            ("rank", "Ранг:", 12, mine["rank"] or saved.get("rank", "")),
+            ("user_id", "Мой Discord ID:", 34, mine["discord_id"]),
+            ("role_ids", "ID ролей для пинга\n(через пробел):", 34, mine["report_roles"]),
             ("link", "Ссылка на материалы\n(не обязательно):", 34, ""),
         ]
         fields = {}
@@ -719,6 +825,7 @@ class Panel:
             return None
         role_ids = re.findall(r"\d{5,}", fields["role_ids"].get())
         self._save_profile(stazh=stazh, rank=rank, user_id=user_ids[0], role_ids=" ".join(role_ids))
+        self.sync_profile(rank=rank, discord_id=user_ids[0], report_roles=" ".join(role_ids))
         return {"stazh": stazh, "rank": rank, "user_id": user_ids[0], "role_ids": role_ids,
                 "link": fields["link"].get().strip()}
 
@@ -751,10 +858,13 @@ class Panel:
 
     # ---- неделя для сортировки недельника ----
     def ask_week_close(self, on_ok, current_window, window_for_close, title="Сортировка недельника",
-                       note="Скрины вне этой недели в недельник не попадут.", button="Сортировать"):
+                       note="Скрины вне этой недели в недельник не попадут.", button="Сортировать",
+                       closed_only=False):
         """Спрашивает дату закрытия недельника (суббота, 20:00 МСК); неделя считается от неё.
-        on_ok((начало, конец)). По умолчанию подставлено закрытие текущей недели."""
-        default_end = window_for_close(sorting.default_close_date())[1]
+        on_ok((начало, конец)). По умолчанию — неделя, которую обычно закрывают (см. sorting);
+        closed_only: по умолчанию последняя закрытая, а незакрытую выбрать нельзя."""
+        default_day = sorting.last_closed_date() if closed_only else sorting.default_close_date()
+        default_end = window_for_close(default_day)[1]
         popup = tk.Toplevel(self.root)
         popup.title(title)
         popup.attributes("-topmost", True)
@@ -790,6 +900,9 @@ class Panel:
             window = compute()
             if window is None:
                 error_var.set("Не понял дату. Формат: ДД.ММ.ГГГГ")
+                return
+            if closed_only and window[1] > datetime.now(window[1].tzinfo):
+                error_var.set("Эта неделя ещё не закрыта (до субботы, 20:00 МСК)")
                 return
             popup.destroy()
             on_ok(window)
@@ -889,6 +1002,9 @@ class Panel:
         popup.geometry("+120+80")
 
         row = 0
+        tk.Button(popup, text="Мой профиль", width=28, command=self.show_profile_popup).grid(
+            row=row, column=0, padx=12, pady=(8, 2), sticky="w")
+        row += 1
         tk.Label(popup, text="GOV", font=("Segoe UI", 9, "bold")).grid(row=row, column=0, sticky="w", padx=6, pady=(8, 2))
         row += 1
         extra = [("Грамота / медаль", gov_ui.show_awards_popup)]

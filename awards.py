@@ -58,7 +58,7 @@ def build_text(cfg: dict, kind: str, number: str, user_id: str, identity: str, p
     if not (number and user_id and position and link):
         raise ValueError("Заполни номер, Discord ID, должность и ссылку")
     if not options["roles"]:
-        raise ValueError("Не заданы ID ролей: config.local.json → awards → roles")
+        raise ValueError("Не заданы ID ролей: Меню → Мой профиль → Грамота и медаль")
     lines = [f"1. Запрос на получение {TITLES[kind]} № {number}",
              "2. " + " | ".join(x for x in (f"<@{user_id}>", identity) if x),
              f"3. {position}", f"4. {link}"]
