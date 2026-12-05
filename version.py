@@ -1,5 +1,5 @@
 """Номер версии программы. Перед переносом в main увеличьте его и допишите CHANGELOG.md."""
-VERSION = "0.2.0"
+VERSION = "0.2.1"
 
 REPO = "PaStErOk/majestic-ems-capture"
 AUTHOR = "PaStErOk"
